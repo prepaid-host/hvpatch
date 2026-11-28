@@ -77,9 +77,12 @@ On a Proxmox VE 9 host with the default 7.0 kernel (experimental) or the
 opt-in 7.3 kernel:
 
 ```bash
-# 1. Install the agent (Debian package from the releases page)
-wget https://github.com/prepaid-host/hvpatch/releases/latest/download/hvpatch_amd64.deb
-apt install ./hvpatch_amd64.deb
+# 1. Install the agent from the project's APT repository
+curl -fsSL https://mirror.prepaid-host.io/hvpatch/apt/hvpatch-archive.asc \
+  -o /usr/share/keyrings/hvpatch-archive.asc
+echo "deb [signed-by=/usr/share/keyrings/hvpatch-archive.asc] https://mirror.prepaid-host.io/hvpatch/apt trixie main" \
+  > /etc/apt/sources.list.d/hvpatch.list
+apt update && apt install hvpatch
 
 # 2. Point it at a repository and its signing key, and check the host
 #    (project builds; or your own repository, see below)
@@ -92,6 +95,13 @@ hvpatch apply
 # 4. Optional: pick up new levels automatically
 hvpatch auto enable
 ```
+
+The archive key's fingerprint is
+`DB87 53B1 CDC0 3612 4EC5  A30E EF9A 8D6C A8A5 D348` (`gpg --show-keys`, see
+[`project-keys/`](project-keys/)). The pipeline only adds a package after
+verifying the release's signed build provenance
+([docs/apt-repository.md](docs/apt-repository.md)). Without the repository:
+`hvpatch_amd64.deb` from the releases page.
 
 Every release ships SHA256SUMS, a CycloneDX SBOM (`hvpatch.cdx.json`) and
 signed build provenance, so you can check that a download was built by this
@@ -232,7 +242,7 @@ out of scope.
 | 2 | Automatic pipeline: newest 3 kernels, Gate A, QEMU test, signing, repository | `builder/run.sh` per kernel done; scheduled CI planned |
 | 3 | Agent: check, status, apply, revert, boot unit, .deb, Ansible role | done (Ansible role and Checkmk check in `contrib/`) |
 | 4 | Tests under load, canary on AMD and Intel hardware, 24 h soak | nested tests, stalled transitions, Secure Boot, and a three-node 7.0 cluster with guests under load done; bare-metal canary and 24 h soak open |
-| 5 | Public project builds, status page, APT repository | project builds at mirror.prepaid-host.io (canary), status page generator done; APT repository planned |
+| 5 | Public project builds, status page, APT repository | project builds at mirror.prepaid-host.io (canary), status page and APT repository live |
 | 6 | Default 7.0 kernel series | experimental since 0.3.0 (7.0.14-30-pve); leaves experimental after several releases built and a soak on bare metal |
 
 ## FAQ
