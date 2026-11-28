@@ -14,7 +14,13 @@ apt update && apt install hvpatch
 ```
 
 Compare the key with `project-keys/apt-archive.asc` in this repository
-(`gpg --show-keys`). The pipeline keeps the repository with
+(`gpg --show-keys`). Fingerprint (ed25519, expires 2029-11-27):
+
+```
+DB87 53B1 CDC0 3612 4EC5  A30E EF9A 8D6C A8A5 D348
+```
+
+The pipeline keeps the repository with
 `builder/apt-repo.sh` on every run: when a new release is out, it downloads
 the package, checks it against the release's `SHA256SUMS`, verifies the
 release's signed build provenance with cosign (signer: the release workflow
