@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-11-29
+
+More fixes from @WMP's review: revocations are never lost, renewed
+manifests reach the nodes, and the pipeline fails safe in more places.
+The agent package is now also available from an APT repository.
+
+**UPGRADE NOTE:** `rings.sh` and `revoke.sh` need `hvpatch-tool` from this
+release (`merge-revocations`, `check-revocations`). Self-hosted pipelines
+update the builder image and the checkout together.
+
 ### Added
 
 - The pipeline writes the status page (`index.html` at the repository
@@ -19,6 +29,20 @@ All notable changes to this project are documented here. The format follows
 
 ### Security
 
+- `rings.sh` re-signed the mirror's `v1/revoked.json` as it found it. An
+  older signed list served by the mirror, or a `revoke.sh` run lost in a
+  race, became a fresh list without the newer revocation. `rings.sh` now
+  publishes the union of the mirror's list, every list it has seen
+  (`state/rings/revoked.known.json`) and the reviewed
+  `rings/revoked.json`, and exits 1 when the mirror dropped an entry it
+  had served. `revoke.sh` keeps entries that exist only in
+  `rings/revoked.json`. Removing a wrong entry: `docs/self-hosting.md`
+  section 7.
+- After a revocation and a ring rollback, `plan.sh` rebuilt the revoked
+  code under a new level number, which `rings.sh` then promoted. It now
+  skips the kernel while the catalog is unchanged since the revoked level
+  was built; `REBUILD_REVOKED=<kver>:<level>` overrides that for a level
+  that was bad because of the builder.
 - An agent now keeps every revocation of every verified list, including
   older ones it did not accept as current (`revoked_seen` in
   `state.json`, for kernels the state still knows, the running one and the
@@ -29,6 +53,28 @@ All notable changes to this project are documented here. The format follows
   "Withdrawing a level" in `docs/self-hosting.md`. An older agent drops
   `revoked_seen` on its next save; after upgrading again only the entries of
   the current list come back.
+
+### Fixed
+
+- Nodes kept the cached manifest of the active level when the repository
+  renewed it or moved the node to another ring. After the old expiry they
+  reported EXPIRED, and after a ring change the boot reload refused the
+  running level. The agent now refreshes the cached manifest and
+  signature (crash-safe), and a replayed older manifest never rolls the
+  cache back.
+- `rings.sh` recorded a re-issued revocation sequence before the mirror
+  served it, so one failed push stopped every later run. It also ignored a
+  hold on the last line of the holds file without a newline.
+- `publish_ring` returned success inside an `if` when signing failed, so
+  `rings.sh` could push a ring without its signature. Failed revocation
+  publishes no longer leave `*.tmp` files in the repository.
+- `hvpatch setup` wrote the key twice when the template's commented example
+  sat above an active `key =` line, and then refused to run.
+- The status page listed the fixes of a revoked level under "Fixed live".
+- `github-report.sh` posted no commit status when a build failed before
+  writing its log, or when the fetch failed.
+- `cve-scan --json` now prints the per-kernel summary to stderr, and the
+  `--contained` help names the real input format.
 
 ## [0.4.1] - 2026-11-27
 
@@ -614,7 +660,8 @@ Use on test hosts only.
 - Release workflow with static binaries, SHA256SUMS and build provenance
   attestations.
 
-[Unreleased]: https://github.com/prepaid-host/hvpatch/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/prepaid-host/hvpatch/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/prepaid-host/hvpatch/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/prepaid-host/hvpatch/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/prepaid-host/hvpatch/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/prepaid-host/hvpatch/compare/v0.2.1...v0.3.0

@@ -1,3 +1,12 @@
+hvpatch (0.4.2-1) trixie; urgency=medium
+
+  * The agent never forgets a revocation from a verified list and
+    refreshes the cached manifest when its level is renewed.
+  * Pipeline fixes for revocation lists, rebuilds of revoked levels and
+    ring signing.
+
+ -- Christopher Sakel <christopher.sakel@icloud.com>  Sun, 29 Nov 2026 22:00:00 +0000
+
 hvpatch (0.4.1-1) trixie; urgency=medium
 
   * Package upgrades no longer start hvpatch-boot.service.
