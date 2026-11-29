@@ -54,20 +54,26 @@ jobs:
           # From git.kernel.org only, which serves nothing but commits
           # reachable in its own repositories (GitHub's /commit/<sha> also
           # resolves commits from any fork). One fresh shallow repository per
-          # commit, so each one keeps its parent.
+          # commit, so each one keeps its parent. git.kernel.org drops a fetch
+          # now and then, so a commit found in neither tree is tried again
+          # twice before the job fails.
           mkdir -p upstream
           for c in $(sed -n 's/^upstream_commits:.*\[\(.*\)\].*/\1/p' catalog/*/meta.yaml | tr -d '" ' | tr ',' '\n' | sort -u); do
             if ! [[ "$c" =~ ^[0-9a-f]{40}$ ]]; then
               echo "::error::upstream commit $c: the CI comparison needs the full 40-character sha"
               exit 1
             fi
-            for r in torvalds/linux stable/linux; do
-              rm -rf one && git init -q one
-              if git -C one fetch -q --depth 2 "https://git.kernel.org/pub/scm/linux/kernel/git/$r.git" "$c" 2>/dev/null; then
-                git -C one show --format= "$c" > "upstream/$c.diff"
-                continue 2
-              fi
+            for try in 1 2 3; do
+              for r in torvalds/linux stable/linux; do
+                rm -rf one && git init -q one
+                if git -C one fetch -q --depth 2 "https://git.kernel.org/pub/scm/linux/kernel/git/$r.git" "$c" 2>fetch.err; then
+                  git -C one show --format= "$c" > "upstream/$c.diff"
+                  continue 3
+                fi
+              done
+              [ "$try" = 3 ] || { echo "upstream commit $c: not fetched (try $try), again in $((try * 30))s"; sleep $((try * 30)); }
             done
+            cat fetch.err >&2
             echo "::error::upstream commit $c is not in the mainline or stable tree on git.kernel.org"
             exit 1
           done
