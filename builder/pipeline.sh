@@ -202,12 +202,17 @@ fi
 # a build. PROMOTE=0 only renews; RING_MAINTENANCE=0 turns both off. Their
 # state (STATE/rings) guards against rollbacks on the web server: STATE must
 # not be mounted into the build container, like TRUST and LOCK_DIR.
-# The commit list of a main build, for cve-watch.sh (see the build stage).
+# The commit list and the list of C files a main build did not compile, for
+# cve-watch.sh (see the build stage).
 keep_commits() {
-  local c="$WORK/build/$1/commits.txt"
+  local c="$WORK/build/$1/commits.txt" b="$WORK/build/$1/notbuilt.txt"
   if [ -f "$c" ] && [ ! -L "$c" ]; then
     mkdir -p "$STATE/commits"
     cp -- "$c" "$STATE/commits/$1.txt.tmp" && mv "$STATE/commits/$1.txt.tmp" "$STATE/commits/$1.txt"
+  fi
+  if [ -f "$b" ] && [ ! -L "$b" ]; then
+    mkdir -p "$STATE/commits"
+    cp -- "$b" "$STATE/commits/$1.notbuilt.tmp" && mv "$STATE/commits/$1.notbuilt.tmp" "$STATE/commits/$1.notbuilt"
   fi
   return 0
 }
@@ -331,10 +336,16 @@ case "$STAGE" in
     # without changing the upstream version). Made here, where the tree's
     # git config is the build's own business, and only in main builds;
     # publish copies it to STATE/commits, which the watcher reads.
-    rm -f "$W/commits.txt"
+    rm -f "$W/commits.txt" "$W/notbuilt.txt"
     if [ -z "$PR_NUM" ] && [ -d "$W/src/.git" ]; then
       git -C "$W/src" log --format='%x00%H%n%B' HEAD | python3 -I "$HERE/commit-refs.py" > "$W/commits.txt.tmp" \
         && mv "$W/commits.txt.tmp" "$W/commits.txt"
+      # The C files this kernel build did not compile (not-built.py), so the
+      # watcher can leave out CVEs in code the kernel does not have. Only
+      # after a full build (vmlinux.o).
+      if [ -f "$W/src/vmlinux.o" ]; then
+        python3 -I "$HERE/not-built.py" "$W/src" > "$W/notbuilt.txt.tmp" && mv "$W/notbuilt.txt.tmp" "$W/notbuilt.txt"
+      fi
     fi
     if ! compgen -G "$W/out/klp_*.ko" >/dev/null; then
       touch "$RUN/none"

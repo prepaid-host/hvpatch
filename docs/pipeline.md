@@ -126,7 +126,16 @@ a served kernel and is not in the catalog:
   `state/commits/<kver>.txt` (pull request builds never do), and the
   watcher only reads that file: it never runs git in a tree the build
   container could have configured. A 7.0 kernel without a list yet is
-  skipped;
+  skipped. The tree's commit message carries the header of every Proxmox
+  patch (`fetch-source.sh`), so fixes from Proxmox's patch queue count as
+  contained, and an upstream commit that a Proxmox patch reverts does not;
+- after a full build, main builds also list the C files the build did not
+  compile (`builder/not-built.py`, from kbuild's `.o.cmd` files, so a `.c`
+  file that another one includes counts as compiled). Publish keeps the list
+  in `state/commits/<kver>.notbuilt`, and the watcher leaves out a CVE whose
+  C files all exist in the tree but were not compiled (other
+  architectures, drivers the config leaves out). A CVE with only headers,
+  or with a file the tree does not have, stays in;
 - a CVE at `MAX_PRIORITY` (P1) or above gets a branch `cve/<id>` with a
   draft `catalog/<id>/meta.yaml` and the mainline fix as `0001-fix.patch`,
   and a draft pull request with priority, CVSS, KEV, EPSS, the affected

@@ -57,6 +57,8 @@ jobs:
         run: |
           cargo build --locked -q -p hvpatch-tool
           PATH="$PWD/target/debug:$PATH" bash builder/tests/rings-revocations.sh
+      - name: builder/not-built.py on a fake kernel tree
+        run: bash builder/tests/not-built.sh
       - name: fetch the upstream commits named in the catalog
         run: |
           # From git.kernel.org only, which serves nothing but commits

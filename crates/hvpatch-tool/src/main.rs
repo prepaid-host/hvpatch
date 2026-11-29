@@ -227,6 +227,11 @@ enum Cmd {
         /// fixes.
         #[arg(long)]
         contained: Option<PathBuf>,
+        /// C files of the built kernel tree that the build did not compile,
+        /// one per line (builder/not-built.py): a CVE whose C files are all
+        /// listed is left out, because that code is not in this kernel.
+        #[arg(long)]
+        not_built: Option<PathBuf>,
         /// Only P0, or P0 and P1.
         #[arg(long, value_parser = ["P0", "P1", "P2"], default_value = "P2")]
         max_priority: String,
@@ -582,7 +587,19 @@ fn run(cli: Cli) -> Result<bool> {
             write(&out, m.to_json_pretty().as_bytes())?;
             Ok(true)
         }
-        Cmd::CveScan { vulns, kernel, upstream_version, catalog, kev, epss, contained, max_priority, drafts, json } => {
+        Cmd::CveScan {
+            vulns,
+            kernel,
+            upstream_version,
+            catalog,
+            kev,
+            epss,
+            contained,
+            not_built,
+            max_priority,
+            drafts,
+            json,
+        } => {
             let upstream = upstream_version
                 .unwrap_or_else(|| naming::package_version(&kernel).split('-').next().unwrap_or_default().to_owned());
             let known: std::collections::HashSet<String> =
@@ -595,10 +612,15 @@ fn run(cli: Cli) -> Result<bool> {
                     None => Default::default(),
                 },
             };
-            let findings: Vec<_> = cvescan::scan(&vulns, &upstream, &known, &feeds)?
-                .into_iter()
-                .filter(|f| f.priority <= max_priority)
-                .collect();
+            let mut findings = cvescan::scan(&vulns, &upstream, &known, &feeds)?;
+            let mut left_out = None;
+            if let Some(p) = &not_built {
+                let nb = cvescan::load_not_built(&String::from_utf8_lossy(&read(p)?));
+                let before = findings.len();
+                findings.retain(|f| !cvescan::not_built(f, &nb));
+                left_out = Some(before - findings.len());
+            }
+            findings.retain(|f| f.priority <= max_priority);
             if let Some(dir) = &drafts {
                 for f in &findings {
                     let d = dir.join(&f.id);
@@ -630,11 +652,12 @@ fn run(cli: Cli) -> Result<bool> {
             }
             let count = |p: &str| findings.iter().filter(|f| f.priority == p).count();
             eprintln!(
-                "{kernel} (upstream {upstream}): {} not in the catalog: P0 {}, P1 {}, P2 {}",
+                "{kernel} (upstream {upstream}): {} not in the catalog: P0 {}, P1 {}, P2 {}{}",
                 findings.len(),
                 count("P0"),
                 count("P1"),
-                count("P2")
+                count("P2"),
+                left_out.map(|n| format!(" ({n} more in code this kernel does not build)")).unwrap_or_default()
             );
             Ok(true)
         }

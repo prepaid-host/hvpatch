@@ -48,7 +48,9 @@ if [ "$SERIES" = 7.0 ]; then
   REPO=${PVE_KERNEL_GIT:-https://git.proxmox.com/git/pve-kernel.git}
   UBUNTU=${PVE_UBUNTU_KERNEL_GIT:-https://git.proxmox.com/git/mirror_ubuntu-kernels.git}
   PVE=${PVE_KERNEL_DIR:-$(dirname "$OUT")/cache/pve-kernel}
-  if [ -n "$WANT" ] && [ "$(cat "$OUT/.hvpatch-tag" 2>/dev/null)" = "pve-kernel@$WANT" ]; then
+  # The tag also records the tree format: v2 commits the Proxmox patches
+  # with their headers (see below), so older trees are prepared again.
+  if [ -n "$WANT" ] && [ "$(cat "$OUT/.hvpatch-tag" 2>/dev/null)" = "pve-kernel@$WANT v2" ]; then
     check_tree
     log "source for $KVER already prepared at $OUT"
     exit 0
@@ -68,7 +70,7 @@ if [ "$SERIES" = 7.0 ]; then
         review it, and add this line: $KVER <commit>"
     fi
   fi
-  TAG="pve-kernel@$WANT"
+  TAG="pve-kernel@$WANT v2"
   if [ "$(cat "$OUT/.hvpatch-tag" 2>/dev/null)" = "$TAG" ]; then
     check_tree
     log "source for $KVER already prepared at $OUT"
@@ -95,8 +97,21 @@ if [ "$SERIES" = 7.0 ]; then
     ( cd "$OUT" && patch --batch -p1 --no-backup-if-mismatch -s < "$p" ) || die "applying $(basename "$p") failed"
   done
   G=(-c user.name=hvpatch -c user.email=hvpatch@localhost)
+  # The commit message carries the header of every Proxmox patch (up to the
+  # "---" line). Most of them name their upstream commit ("cherry picked
+  # from commit ...", "commit ... upstream"), and the CVE watcher reads the
+  # tree's git log for exactly these lines (builder/commit-refs.py).
+  MSG=$(dirname "$OUT")/.hvpatch-commit-msg
+  {
+    echo "hvpatch: pve-kernel $WANT ($PKGVER) on Ubuntu kernel $UB"
+    for p in "$PVE"/patches/kernel/*.patch; do
+      printf '\n=== %s\n' "$(basename "$p")"
+      awk '/^---$/ { exit } { print }' "$p"
+    done
+  } > "$MSG"
   git -C "$OUT" "${G[@]}" add -A
-  git -C "$OUT" "${G[@]}" commit -qm "hvpatch: pve-kernel $WANT ($PKGVER) on Ubuntu kernel $UB"
+  git -C "$OUT" "${G[@]}" commit -q --cleanup=verbatim -F "$MSG"
+  rm -f "$MSG"
   DEPTH=1
   if grep -q 'is_alias_sym' "$OUT/tools/objtool/include/objtool/elf.h" 2>/dev/null; then
     log "objtool already has the klp helpers; no backports needed"

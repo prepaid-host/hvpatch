@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The CVE watcher reports far fewer false positives on 7.0 kernels. The tree
+  commit now carries the header of every Proxmox patch, so a fix from
+  Proxmox's patch queue counts as contained (and an upstream commit a
+  Proxmox patch reverts does not). After a full build the pipeline lists the
+  C files the build did not compile (`builder/not-built.py`), and
+  `cve-scan --not-built` leaves out CVEs that only touch such files. On
+  7.0.14-31-pve this takes the list from 255 to 165 (P1 from 74 to 38).
+  7.0 trees are prepared again once, because the tree commit changed.
+
 ## [0.4.2] - 2026-11-29
 
 More fixes from @WMP's review: revocations are never lost, renewed

@@ -182,8 +182,11 @@ pub struct Feeds {
 /// `git log --format='%x00%H%n%B'`: each commit itself, and the commits its
 /// message names as backported ("cherry picked from commit X",
 /// "commit X upstream.", "[ Upstream commit X ]", "Upstream commit X").
-/// Other mentions (`Fixes:`, links) do not count, and a backport that was
-/// reverted later ("This reverts commit <backport>") is taken out again.
+/// Other mentions (`Fixes:`, links) do not count. A backport that was
+/// reverted later ("This reverts commit <backport>") is taken out again, and
+/// so is a mainline commit that a message reverts by name (Proxmox's patch
+/// queue reverts upstream commits; builder/fetch-source.sh puts its patch
+/// headers into the tree's commit message).
 pub fn commit_ids(log: &str) -> HashSet<String> {
     fn sha_after<'a>(line: &'a str, marker: &str) -> Option<&'a str> {
         let rest = &line[line.to_ascii_lowercase().find(marker)? + marker.len()..];
@@ -224,7 +227,24 @@ pub fn commit_ids(log: &str) -> HashSet<String> {
         .into_iter()
         .filter(|(own, _)| !own.as_ref().is_some_and(|o| reverted.contains(o)))
         .flat_map(|(_, refs)| refs)
+        .filter(|r| !reverted.contains(r))
         .collect()
+}
+
+/// C files of a built kernel tree that the build did not compile, one path
+/// per line, relative to the tree (builder/not-built.py writes the list after
+/// a build). Blank lines and a leading `./` are ignored.
+pub fn load_not_built(text: &str) -> HashSet<String> {
+    text.lines().map(|l| l.trim().trim_start_matches("./")).filter(|l| !l.is_empty()).map(str::to_owned).collect()
+}
+
+/// The finding names C files, and every one of them exists in the tree but
+/// was not compiled: the code is not in this kernel (another architecture,
+/// or a driver the config leaves out). A finding with only headers, no
+/// files, or a file the tree does not have (moved upstream) is kept.
+pub fn not_built(f: &Finding, not_built: &HashSet<String>) -> bool {
+    let mut c = f.files.iter().filter(|p| p.ends_with(".c")).peekable();
+    c.peek().is_some() && c.all(|p| not_built.contains(p))
 }
 
 pub fn load_kev(path: &Path) -> Result<HashSet<String>> {
@@ -501,6 +521,45 @@ mod tests {
             "\0{f}\nRevert \"ipv4: x\"\n\nThis reverts commit {e}.\n\0{e}\nipv4: x\n\n(cherry picked from commit {d})\n"
         ));
         assert_eq!(scan(t.path(), "7.0.14", &HashSet::new(), &feeds).unwrap().len(), 1);
+        // A Proxmox patch header in the tree commit names the fix as backported ...
+        let h = "1".repeat(40);
+        feeds.contained = commit_ids(&format!(
+            "\0{h}\nhvpatch: pve-kernel x\n\n=== 0108-ipv4-x.patch\nSubject: [PATCH] ipv4: x\n\n(cherry picked from commit {d})\n"
+        ));
+        assert!(scan(t.path(), "7.0.14", &HashSet::new(), &feeds).unwrap().is_empty());
+        // ... or reverts the mainline commit that the Ubuntu base backported.
+        feeds.contained = commit_ids(&format!(
+            "\0{h}\nhvpatch: pve-kernel x\n\n=== 0061-Revert-ipv4-x.patch\nThis reverts commit {d}.\n\0{e}\nipv4: x\n\n(cherry picked from commit {d})\n"
+        ));
+        assert_eq!(scan(t.path(), "7.0.14", &HashSet::new(), &feeds).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn not_built_needs_every_c_file_uncompiled() {
+        let f = |files: &[&str]| Finding {
+            id: "CVE-2026-1".into(),
+            priority: "P1".into(),
+            title: "t".into(),
+            cvss: None,
+            vector: None,
+            kev: false,
+            epss: None,
+            hypervisor_relevant: true,
+            files: files.iter().map(|s| s.to_string()).collect(),
+            mainline_fix: vec![],
+            fixed_upstream_stable: None,
+        };
+        let nb = load_not_built("./drivers/vfio/platform/vfio_platform_common.c\narch/arm64/kvm/mmu.c\n\n");
+        assert!(nb.contains("drivers/vfio/platform/vfio_platform_common.c"));
+        // An ARM-only driver: in the tree, not compiled.
+        assert!(not_built(&f(&["drivers/vfio/platform/vfio_platform_common.c"]), &nb));
+        assert!(not_built(&f(&["arch/arm64/kvm/mmu.c", "Documentation/x.rst"]), &nb));
+        // One compiled file, or one the tree does not have (moved upstream), keeps it.
+        assert!(!not_built(&f(&["drivers/vfio/platform/vfio_platform_common.c", "drivers/vfio/vfio_main.c"]), &nb));
+        assert!(!not_built(&f(&["kernel/sched/ext/ext.c"]), &nb));
+        // Headers only, or no files: cannot tell, kept.
+        assert!(!not_built(&f(&["include/linux/vfio.h"]), &nb));
+        assert!(!not_built(&f(&[]), &nb));
     }
 
     #[test]
