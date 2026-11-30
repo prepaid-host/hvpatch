@@ -136,6 +136,16 @@ a served kernel and is not in the catalog:
   C files all exist in the tree but were not compiled (other
   architectures, drivers the config leaves out). A CVE with only headers,
   or with a file the tree does not have, stays in;
+- fixes that reached a kernel without a commit that names them (Ubuntu and
+  Proxmox backports often don't) are found by test-applying them. The
+  watcher prepares its own source tree of each served kernel with
+  `fetch-source.sh` (in `cvewatch/trees`, at most one new tree per run, so
+  a new kernel gets the check from the run after its tree is ready), fetches
+  each remaining fix commit from git.kernel.org once (`cvewatch/fixes`), and
+  `builder/reverse-check.py` counts a commit whose patch does not apply
+  forwards but applies in reverse as contained, like the catalog resolver.
+  A backport with different context applies neither way and stays a
+  finding. `REVERSE_CHECK=0` turns this off;
 - a CVE at `MAX_PRIORITY` (P1) or above gets a branch `cve/<id>` with a
   draft `catalog/<id>/meta.yaml` and the mainline fix as `0001-fix.patch`,
   and a draft pull request with priority, CVSS, KEV, EPSS, the affected

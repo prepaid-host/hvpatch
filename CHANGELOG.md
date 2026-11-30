@@ -16,6 +16,11 @@ All notable changes to this project are documented here. The format follows
   `cve-scan --not-built` leaves out CVEs that only touch such files. On
   7.0.14-31-pve this takes the list from 255 to 165 (P1 from 74 to 38).
   7.0 trees are prepared again once, because the tree commit changed.
+- The CVE watcher also leaves out fixes a kernel carries without a commit
+  that names them: it keeps its own source tree of each served kernel and
+  counts a fix whose patch applies in reverse as contained
+  (`builder/reverse-check.py`, also used by `builder/cve-scan.sh` with a
+  tree). Found with CVE-2026-99707 on 7.0.14-30-pve.
 
 ## [0.4.2] - 2026-11-29
 
