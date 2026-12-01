@@ -8,7 +8,7 @@ use hvpatch::check::{self, Checker, Level};
 use hvpatch::config::{Config, DEFAULT_CONFIG};
 use hvpatch::linux::LinuxKernel;
 use hvpatch::lock::Lock;
-use hvpatch::{repo, report};
+use hvpatch::{notify, repo, report};
 use klp_core::sig::TrustStore;
 
 #[derive(Parser)]
@@ -74,6 +74,11 @@ enum Cmd {
         #[arg(value_parser = ["enable", "disable"])]
         action: String,
     },
+    /// Send a test notification with the current status (see `notify` in the configuration).
+    Notify {
+        #[arg(value_parser = ["test"])]
+        action: String,
+    },
     /// Enroll the module signing certificate as Machine Owner Key.
     Mok {
         #[arg(value_parser = ["enroll"])]
@@ -120,11 +125,30 @@ fn build_agent_at(cfg: Config, quiet: bool, root: std::path::PathBuf) -> Result<
     Ok(agent)
 }
 
-fn write_textfile(agent: &Agent<LinuxKernel>) {
+/// After apply, boot and revert: metrics, and a notification if the
+/// status changed. Neither affects the outcome of the run.
+fn after_run(agent: &Agent<LinuxKernel>) {
+    if agent.cfg.textfile_dir.is_none() && !agent.cfg.notify {
+        return;
+    }
+    let r = match report::collect(agent) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("hvpatch: warning: status: {e:#}");
+            return;
+        }
+    };
     if let Some(dir) = &agent.cfg.textfile_dir
-        && let Err(e) = report::collect(agent).and_then(|r| r.write_textfile(dir))
+        && let Err(e) = r.write_textfile(dir)
     {
         eprintln!("hvpatch: warning: textfile: {e:#}");
+    }
+    if agent.cfg.notify {
+        match notify::on_change(&agent.cfg, &r, &notify::hostname()) {
+            Ok(Some(subject)) if agent.echo => println!("notification sent: {subject}"),
+            Ok(_) => {}
+            Err(e) => eprintln!("hvpatch: warning: notification: {e:#}"),
+        }
     }
 }
 
@@ -179,7 +203,7 @@ fn run(cli: Cli) -> Result<i32> {
             let _lock = Lock::acquire(&cfg.lock_file())?;
             let agent = build_agent(cfg, cli.quiet)?;
             let res = agent.apply(&ApplyOpts { level, replace_foreign, explicit: !timer });
-            write_textfile(&agent);
+            after_run(&agent);
             finish(res)
         }
         Cmd::Boot => {
@@ -187,14 +211,14 @@ fn run(cli: Cli) -> Result<i32> {
             let _lock = Lock::acquire_wait(&cfg.lock_file(), std::time::Duration::from_secs(cfg.boot_lock_wait))?;
             let agent = build_agent(cfg, cli.quiet)?;
             let res = agent.boot();
-            write_textfile(&agent);
+            after_run(&agent);
             finish(res)
         }
         Cmd::Revert => {
             let _lock = Lock::acquire(&cfg.lock_file())?;
             let agent = build_agent(cfg, cli.quiet)?;
             let res = agent.revert();
-            write_textfile(&agent);
+            after_run(&agent);
             finish(res)
         }
         Cmd::Auto { action } => {
@@ -207,6 +231,23 @@ fn run(cli: Cli) -> Result<i32> {
                 bail!("systemctl {verb} failed");
             }
             println!("automatic apply {verb}d (ring {})", cfg.ring);
+            Ok(0)
+        }
+        Cmd::Notify { .. } => {
+            let agent = build_agent_at(cfg, true, sysroot(true))?;
+            let r = report::collect(&agent)?;
+            let (subject, body) = notify::test_message(&r, &notify::hostname());
+            notify::send(
+                &agent.cfg.sendmail,
+                &agent.cfg.notify_to,
+                &subject,
+                &body,
+                std::time::Duration::from_secs(60),
+            )?;
+            println!("sent \"{subject}\" to {}", agent.cfg.notify_to);
+            if !agent.cfg.notify {
+                println!("notifications on status changes are off: set notify = true in {}", cli.config.display());
+            }
             Ok(0)
         }
         Cmd::Mok { .. } => {

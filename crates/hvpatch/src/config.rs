@@ -63,6 +63,14 @@ pub struct Config {
     /// Runtime files for other tools, e.g. the effective kernel version
     /// for vulnerability scanners.
     pub run_dir: PathBuf,
+    /// Mail a summary to `notify_to` when the livepatch status changes
+    /// (after apply, boot and revert). Proxmox VE routes mail for root to
+    /// the targets under Datacenter > Notifications.
+    pub notify: bool,
+    /// Recipient of the notifications.
+    pub notify_to: String,
+    /// sendmail-compatible program used for notifications.
+    pub sendmail: PathBuf,
 }
 
 impl Default for Config {
@@ -89,6 +97,9 @@ impl Default for Config {
             revocation_max_age_days: 14,
             refuse_on_trace_conflict: false,
             run_dir: "/run/hvpatch".into(),
+            notify: false,
+            notify_to: "root".into(),
+            sendmail: "/usr/sbin/sendmail".into(),
         }
     }
 }
@@ -130,6 +141,11 @@ impl Config {
 
     pub fn state_file(&self) -> PathBuf {
         self.state_dir.join("state.json")
+    }
+
+    /// The status the last notification described.
+    pub fn notify_state_file(&self) -> PathBuf {
+        self.state_dir.join("notified.json")
     }
 
     pub fn lock_file(&self) -> PathBuf {

@@ -57,3 +57,42 @@ fn status_exit_code_is_the_same_for_text_and_json() {
     assert_eq!(status(&root, &cfg, false).0, 20);
     assert_eq!(status(&root, &cfg, true).0, 20);
 }
+
+#[test]
+fn notify_test_mails_the_status() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let root = t.path().join("root");
+    tree(&root);
+    let mail = t.path().join("mail");
+    let sendmail = t.path().join("sendmail");
+    std::fs::write(&sendmail, format!("#!/bin/sh\necho \"$@\" > {0}.args\ncat > {0}\n", mail.display())).unwrap();
+    std::fs::set_permissions(&sendmail, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let cfg = t.path().join("hvpatch.toml");
+    std::fs::write(
+        &cfg,
+        format!(
+            "state_dir = \"{}\"\ntrusted_keys_dir = \"{}\"\ntextfile_dir = \"\"\nnotify_to = \"ops@example.org\"\n\
+             sendmail = \"{}\"\n",
+            t.path().join("state").display(),
+            t.path().join("trusted").display(),
+            sendmail.display()
+        ),
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_hvpatch"))
+        .env("HVPATCH_SYSROOT", &root)
+        .arg("--config")
+        .arg(&cfg)
+        .args(["notify", "test"])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{stdout}{}", String::from_utf8_lossy(&out.stderr));
+    assert!(stdout.contains("set notify = true"), "{stdout}");
+    let m = std::fs::read_to_string(&mail).unwrap();
+    assert!(m.starts_with("To: ops@example.org\nSubject: hvpatch on "), "{m}");
+    assert!(m.contains(": test notification\n"), "{m}");
+    assert!(m.contains("No livepatch is active and nothing needs attention."), "{m}");
+    assert_eq!(std::fs::read_to_string(t.path().join("mail.args")).unwrap(), "-oi -- ops@example.org\n");
+}
