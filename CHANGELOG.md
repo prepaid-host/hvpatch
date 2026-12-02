@@ -22,6 +22,13 @@ All notable changes to this project are documented here. The format follows
   (`builder/reverse-check.py`, also used by `builder/cve-scan.sh` with a
   tree). Found with CVE-2026-99707 on 7.0.14-30-pve.
 
+### Fixed
+
+- A build killed mid-way (evicted pod, node reboot) no longer blocks the
+  kernel until the next catalog change. The next run resets the tracked
+  files of the prepared tree to its checked commit instead of failing with
+  "uncommitted changes"; a tree on another commit is still refused.
+
 ## [0.4.2] - 2026-11-29
 
 More fixes from @WMP's review: revocations are never lost, renewed

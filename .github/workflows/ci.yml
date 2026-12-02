@@ -61,6 +61,8 @@ jobs:
         run: bash builder/tests/not-built.sh
       - name: builder/reverse-check.py on a tiny git tree
         run: bash builder/tests/reverse-check.sh
+      - name: builder/fetch-source.sh reuses, resets or refuses a prepared tree
+        run: bash builder/tests/fetch-source-reuse.sh
       - name: fetch the upstream commits named in the catalog
         run: |
           # From git.kernel.org only, which serves nothing but commits

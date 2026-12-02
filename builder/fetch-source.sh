@@ -31,15 +31,23 @@ WANT=$(awk -v k="$KVER" '$1 == k { print $2 }' "$LOCK" 2>/dev/null || true)
 SERIES=$(series "$KVER")
 
 # A reused tree must be exactly the reviewed commit plus Proxmox's patch
-# queue, and clean: an interrupted klp-build can leave patches applied.
-# For 7.0 the tree is the Ubuntu kernel commit named by the locked
-# pve-kernel commit; .hvpatch-base records it and how many commits of ours
-# (Proxmox patches, objtool backports) sit on top.
+# queue, and clean. For 7.0 the tree is the Ubuntu kernel commit named by
+# the locked pve-kernel commit; .hvpatch-base records it and how many
+# commits of ours (Proxmox patches, objtool backports) sit on top.
+# A killed build (evicted pod, node reboot) leaves klp-build's patches
+# applied to tracked files. The commits are still the checked ones, so the
+# tracked files are reset to them; untracked build output and klp-tmp stay
+# (build.sh decides whether the cached original build can be reused).
+tree_dirty() { [ -n "$(git -C "$OUT" status --porcelain --untracked-files=no)" ]; }
 check_tree() {
   local base=$WANT depth=1
   if [ -f "$OUT/.hvpatch-base" ]; then read -r base depth < "$OUT/.hvpatch-base"; fi
   [ "$(git -C "$OUT" rev-parse "HEAD~$depth^{commit}")" = "$base" ] || die "$OUT is not based on the locked commit $base"
-  [ -z "$(git -C "$OUT" status --porcelain --untracked-files=no)" ] || die "$OUT has uncommitted changes; remove the tree and build again"
+  if tree_dirty; then
+    log "$OUT has uncommitted changes (interrupted build?): resetting tracked files to $(git -C "$OUT" rev-parse --short HEAD)"
+    git -C "$OUT" reset -q --hard HEAD || die "resetting $OUT failed"
+    ! tree_dirty || die "$OUT still has uncommitted changes; remove the tree and build again"
+  fi
 }
 require git quilt patch
 PKGVER=$(pkgver "$KVER")
