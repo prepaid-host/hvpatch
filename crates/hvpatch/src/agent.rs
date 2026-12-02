@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow};
-use chrono::{DateTime, Utc};
+use jiff::{SignedDuration, Timestamp};
 use klp_core::manifest::Manifest;
 use klp_core::naming::{is_ours, level_from_module_name};
 use klp_core::policy::{self, Decision, Mode, NodeFacts};
@@ -135,7 +135,7 @@ pub struct Agent<K: KernelOps> {
     pub kernel: K,
     pub repo: Option<Box<dyn Repo>>,
     pub trust: TrustStore,
-    pub now: Box<dyn Fn() -> DateTime<Utc>>,
+    pub now: Box<dyn Fn() -> Timestamp>,
     /// Also print log lines to stderr.
     pub echo: bool,
     log: RefCell<Vec<String>>,
@@ -161,7 +161,7 @@ impl<K: KernelOps> Agent<K> {
             kernel,
             repo,
             trust,
-            now: Box::new(Utc::now),
+            now: Box::new(Timestamp::now),
             echo: false,
             log: RefCell::new(vec![]),
             cluster: RefCell::new(None),
@@ -262,7 +262,7 @@ impl<K: KernelOps> Agent<K> {
                 let why = format!(
                     "level {} is quarantined since {}: {}. Run `hvpatch apply` to retry it",
                     q.level,
-                    q.since.format("%Y-%m-%d %H:%M"),
+                    q.since.strftime("%Y-%m-%d %H:%M"),
                     q.reason
                 );
                 self.log(why.clone());
@@ -278,12 +278,15 @@ impl<K: KernelOps> Agent<K> {
             {
                 return Ok(Outcome::Skipped(format!("pinned at level {pin}; the repository offers {}", m.level)));
             }
-            let eligible = m.built + chrono::Duration::hours(self.cfg.delay_hours as i64);
+            // Saturating: a huge delay_hours means "never", not a panic.
+            let delay =
+                SignedDuration::from_secs(i64::try_from(self.cfg.delay_hours.saturating_mul(3600)).unwrap_or(i64::MAX));
+            let eligible = m.built.checked_add(delay).unwrap_or(Timestamp::MAX);
             if (self.now)() < eligible {
                 return Ok(Outcome::Skipped(format!(
                     "level {} becomes eligible at {} (delay_hours = {})",
                     m.level,
-                    eligible.format("%Y-%m-%d %H:%M UTC"),
+                    eligible.strftime("%Y-%m-%d %H:%M UTC"),
                     self.cfg.delay_hours
                 )));
             }
@@ -483,12 +486,12 @@ impl<K: KernelOps> Agent<K> {
         // more. The publisher re-issues the list often, so an old one is
         // treated like a missing one. An `issued` in the future is clock skew.
         let max_age = i64::from(self.cfg.revocation_max_age_days);
-        if max_age > 0 && (self.now)() - list.issued > chrono::Duration::days(max_age) {
+        if max_age > 0 && (self.now)().duration_since(list.issued) > SignedDuration::from_hours(24 * max_age) {
             self.log(format!(
                 "revocation list {} was issued {}, more than {max_age} days ago; the repository may be \
                  withholding a newer one",
                 list.sequence,
-                list.issued.format("%Y-%m-%d")
+                list.issued.strftime("%Y-%m-%d")
             ));
             let issued = list.issued;
             return Ok((self.remember_revocations(state, list)?, Some(StaleList::TooOld { issued })));
@@ -644,7 +647,7 @@ impl<K: KernelOps> Agent<K> {
                 let reason = format!(
                     "loading level {} was interrupted at {} (host crash, reboot or the agent was killed)",
                     a.level,
-                    a.started.format("%Y-%m-%d %H:%M:%S UTC")
+                    a.started.strftime("%Y-%m-%d %H:%M:%S UTC")
                 );
                 self.log(format!("{reason}; quarantining it"));
                 let k = state.kernel(release);
@@ -1447,7 +1450,7 @@ pub enum StaleList {
     Unreachable,
     Replay { offered: u64 },
     Diverged,
-    TooOld { issued: DateTime<Utc> },
+    TooOld { issued: Timestamp },
 }
 
 impl StaleList {
@@ -1459,7 +1462,7 @@ impl StaleList {
             Self::Diverged => "the repository serves a different list with the same sequence".into(),
             Self::TooOld { issued } => format!(
                 "the list was issued {}, more than {max_age_days} days ago (revocation_max_age_days)",
-                issued.format("%Y-%m-%d")
+                issued.strftime("%Y-%m-%d")
             ),
         }
     }

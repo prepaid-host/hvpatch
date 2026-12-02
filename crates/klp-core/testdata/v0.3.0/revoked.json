@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "sequence": 7,
+  "issued": "2026-11-19T14:53:20.120Z",
+  "revoked": [
+    {
+      "sha256": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+      "kernel": "7.3.5-1-pve",
+      "level": 2,
+      "reason": "test",
+      "revoked": "2026-11-19T01:00:00.000456Z"
+    }
+  ]
+}

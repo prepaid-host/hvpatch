@@ -7,11 +7,7 @@ all-features = true
 [advisories]
 # Every advisory in the RustSec database fails the check unless listed here
 # with a reason.
-ignore = [
-  # chrono is unmaintained; replacing it keeps the wire format and needs
-  # compatibility tests: https://github.com/prepaid-host/hvpatch/issues/5
-  { id = "RUSTSEC-2026-0543", reason = "migration to jiff tracked in #5" },
-]
+ignore = []
 
 [licenses]
 # Licenses compatible with distributing the binaries under GPL-2.0-only.

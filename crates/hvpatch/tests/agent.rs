@@ -3,7 +3,6 @@
 
 use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Utc};
 use hvpatch::agent::{Agent, ApplyError, ApplyOpts, Outcome};
 use hvpatch::config::Config;
 use hvpatch::fake::FakeKernel;
@@ -11,6 +10,7 @@ use hvpatch::kernel::KmsgRecord;
 use hvpatch::repo::FileRepo;
 use hvpatch::report;
 use hvpatch::state::{Attempt, Phase, State};
+use jiff::{SignedDuration, Timestamp};
 use klp_core::manifest::{Fix, Manifest, NotCovered};
 use klp_core::naming::module_name;
 use klp_core::revocation::{RevocationList, Revoked};
@@ -25,7 +25,7 @@ fn key() -> SecretKey {
     SecretKey::from_seed([1; 8], [1; 32])
 }
 
-fn now() -> DateTime<Utc> {
+fn now() -> Timestamp {
     "2026-11-24T12:00:00Z".parse().unwrap()
 }
 
@@ -1207,7 +1207,7 @@ fn stale_list_agent(env: &Env, days: i64) -> Agent<FakeKernel> {
     a.apply(&explicit()).unwrap();
     assert_eq!(env.state().revocation_sequence, 1);
     env.publish_level(2);
-    a.now = Box::new(move || now() + chrono::Duration::days(days));
+    a.now = Box::new(move || now() + SignedDuration::from_hours(24 * days));
     a
 }
 
@@ -1402,7 +1402,7 @@ fn ring_change_replaces_the_cache_with_the_same_or_a_lower_expiry() {
         let mut m = env.manifest(1);
         m.ring = "canary".into();
         // The same `expires` as before, or an earlier one.
-        m.expires = original.expires - chrono::Duration::days(days);
+        m.expires = original.expires - SignedDuration::from_hours(24 * days);
         let ko = ko(&m.module_name, KVER, true);
         env.publish(m, &ko);
         assert_eq!(a.apply(&ApplyOpts::default()).unwrap(), Outcome::AlreadyActive { level: 1 });

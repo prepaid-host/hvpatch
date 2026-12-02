@@ -1,0 +1,28 @@
+{
+  "kernels": {
+    "7.3.5-1-pve": {
+      "highest_accepted": 3,
+      "desired_level": 3,
+      "held": false,
+      "phase": "none",
+      "last_error": null,
+      "stuck": false,
+      "signed_by": null,
+      "updated": "2026-11-20T18:40:00Z",
+      "attempt": {
+        "level": 3,
+        "sha256": "abababababababababababababababababababababababababababababababab",
+        "module": "klp_hvp_7_3_5_1_p3.ko",
+        "started": "2026-11-20T18:40:01.987654321Z"
+      },
+      "quarantined": {
+        "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef": {
+          "level": 2,
+          "reason": "transition did not finish",
+          "since": "2026-11-20T04:46:40.500Z"
+        }
+      }
+    }
+  },
+  "revocation_sequence": 7
+}

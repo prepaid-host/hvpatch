@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use anyhow::Result;
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use klp_core::manifest::NotCovered;
 use klp_core::naming::{is_ours, level_from_module_name};
 use serde::Serialize;
@@ -35,8 +35,8 @@ pub struct ManifestInfo {
     pub level: u32,
     pub ring: String,
     pub signed_by: String,
-    pub built: DateTime<Utc>,
-    pub expires: DateTime<Utc>,
+    pub built: Timestamp,
+    pub expires: Timestamp,
     pub age_days: i64,
     pub expired: bool,
     pub superseded_by_kernel: Option<String>,
@@ -71,7 +71,7 @@ pub struct QuarantineInfo {
     pub level: u32,
     pub sha256: String,
     pub reason: String,
-    pub since: DateTime<Utc>,
+    pub since: Timestamp,
 }
 
 pub fn collect<K: KernelOps>(agent: &Agent<K>) -> Result<StatusReport> {
@@ -110,7 +110,7 @@ pub fn collect<K: KernelOps>(agent: &Agent<K>) -> Result<StatusReport> {
                     signed_by: signer.clone(),
                     built: m.built,
                     expires: m.expires,
-                    age_days: (now - m.built).num_days(),
+                    age_days: now.duration_since(m.built).as_secs() / 86_400,
                     expired: now >= m.expires,
                     superseded_by_kernel: m.superseded_by_kernel.clone(),
                 }),
@@ -257,9 +257,9 @@ impl StatusReport {
                 "manifest:      level {}, signed by {}, built {} ({} days ago), expires {}{}",
                 m.level,
                 m.signed_by,
-                m.built.format("%Y-%m-%d %H:%M"),
+                m.built.strftime("%Y-%m-%d %H:%M"),
                 m.age_days,
-                m.expires.format("%Y-%m-%d"),
+                m.expires.strftime("%Y-%m-%d"),
                 if m.expired { " - EXPIRED" } else { "" }
             );
         }
@@ -289,7 +289,7 @@ impl StatusReport {
                 s,
                 "quarantined:   level {} since {} ({}); `hvpatch apply` retries it",
                 q.level,
-                q.since.format("%Y-%m-%d %H:%M"),
+                q.since.strftime("%Y-%m-%d %H:%M"),
                 q.reason
             );
         }
@@ -349,12 +349,12 @@ impl StatusReport {
             g(
                 "hvpatch_manifest_built_timestamp_seconds",
                 "Build time of the manifest.",
-                m.built.timestamp().to_string(),
+                m.built.as_second().to_string(),
             );
             g(
                 "hvpatch_manifest_expiry_timestamp_seconds",
                 "Expiry of the manifest.",
-                m.expires.timestamp().to_string(),
+                m.expires.as_second().to_string(),
             );
         }
         s

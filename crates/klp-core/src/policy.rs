@@ -3,7 +3,7 @@
 //! Signature and hash checks happen before this; this module only decides
 //! on the *content* of an authentic manifest.
 
-use chrono::{DateTime, Duration, Utc};
+use jiff::{SignedDuration, Timestamp};
 
 use crate::manifest::Manifest;
 
@@ -25,7 +25,7 @@ pub struct NodeFacts {
     pub kernel_release: String,
     pub kernel_build_id: Option<String>,
     pub ring: String,
-    pub now: DateTime<Utc>,
+    pub now: Timestamp,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -68,7 +68,7 @@ pub enum Rejection {
     #[error("manifest is for ring {manifest}, node is in ring {node}")]
     RingMismatch { manifest: String, node: String },
     #[error("manifest expired at {0}")]
-    Expired(DateTime<Utc>),
+    Expired(Timestamp),
     #[error("manifest level {offered} is lower than level {highest} already accepted on this node (rollback)")]
     Rollback { offered: u32, highest: u32 },
     #[error("manifest level {offered} is lower than the active level {active}")]
@@ -76,13 +76,13 @@ pub enum Rejection {
     #[error("repository offers level {offered}, but level {requested} was requested")]
     LevelNotOffered { offered: u32, requested: u32 },
     #[error("manifest was built at {0}, which is in the future; check the node clock")]
-    FromTheFuture(DateTime<Utc>),
+    FromTheFuture(Timestamp),
     #[error("manifest is not bound to a kernel build-id; refusing (rebuild with --build-id)")]
     BuildIdMissing,
 }
 
 /// Allowed clock skew between builder and node.
-const MAX_SKEW: Duration = Duration::hours(1);
+const MAX_SKEW: SignedDuration = SignedDuration::from_hours(1);
 
 pub fn decide(m: &Manifest, node: &NodeFacts, ctx: &Context, mode: Mode) -> Decision {
     use Rejection::*;
@@ -145,7 +145,7 @@ pub fn decide(m: &Manifest, node: &NodeFacts, ctx: &Context, mode: Mode) -> Deci
     if ctx.held && !ctx.explicit && mode != Mode::Restore {
         return Decision::Skip("livepatching is on hold after `hvpatch revert`; run `hvpatch apply` to resume".into());
     }
-    let days_left = (m.expires - node.now).num_days();
+    let days_left = m.expires.duration_since(node.now).as_secs() / 86_400;
     if (0..7).contains(&days_left) {
         warnings.push(format!("manifest expires in {days_left} day(s)"));
     }

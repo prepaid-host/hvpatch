@@ -21,6 +21,13 @@ All notable changes to this project are documented here. The format follows
   counts a fix whose patch applies in reverse as contained
   (`builder/reverse-check.py`, also used by `builder/cve-scan.sh` with a
   tree). Found with CVE-2026-99707 on 7.0.14-30-pve.
+- Times are handled with jiff instead of chrono, which is unmaintained
+  (RUSTSEC-2026-0543, #5). The files keep their format, RFC 3339 in UTC;
+  only fractional seconds are written with as few digits as needed
+  (`.12Z` instead of `.120Z`), which every version reads. Manifests,
+  revocation lists and `state.json` written by 0.3.0 are covered by tests.
+  Messages print times as RFC 3339 (`2026-12-18T11:06:40Z`). A huge
+  `delay_hours` now means "never" instead of a crash.
 
 ### Fixed
 

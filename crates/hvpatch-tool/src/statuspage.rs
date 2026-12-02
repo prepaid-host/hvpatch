@@ -8,7 +8,7 @@ use std::fmt::Write;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use klp_core::manifest::{Manifest, RINGS};
 use klp_core::naming::cmp_version;
 use klp_core::revocation::RevocationList;
@@ -66,7 +66,7 @@ pub fn load(root: &Path) -> Result<Repo> {
 }
 
 /// `project`: an optional `https://` link to the project (setup, sources).
-pub fn render(repo: &Repo, title: &str, project: Option<&str>, now: DateTime<Utc>) -> String {
+pub fn render(repo: &Repo, title: &str, project: Option<&str>, now: Timestamp) -> String {
     let mut h = String::new();
     let _ = write!(
         h,
@@ -85,7 +85,7 @@ pub fn render(repo: &Repo, title: &str, project: Option<&str>, now: DateTime<Utc
          <p class=\"muted\">Generated {now} from the signed manifests in this repository. \
          Verify on a node with <code>hvpatch status</code>.</p>",
         t = esc(title),
-        now = now.format("%Y-%m-%d %H:%M UTC")
+        now = now.strftime("%Y-%m-%d %H:%M UTC")
     );
     let mut links: Vec<String> = Vec::new();
     if let Some(p) = project.filter(|p| p.starts_with("https://")) {
@@ -122,7 +122,7 @@ pub fn render(repo: &Repo, title: &str, project: Option<&str>, now: DateTime<Utc
                         h,
                         "<td class=\"{class}\">level {}{note}<br><span class=\"muted\">{}</span></td>",
                         m.level,
-                        m.built.format("%Y-%m-%d")
+                        m.built.strftime("%Y-%m-%d")
                     );
                 }
                 None => {
@@ -171,7 +171,7 @@ pub fn render(repo: &Repo, title: &str, project: Option<&str>, now: DateTime<Utc
                     "<tr><td><code>{}</code></td><td>{}</td><td>{}</td><td>{}</td></tr>",
                     esc(&r.kernel),
                     r.level,
-                    r.revoked.format("%Y-%m-%d"),
+                    r.revoked.strftime("%Y-%m-%d"),
                     esc(&r.reason)
                 );
             }
@@ -234,9 +234,9 @@ mod tests {
                 kernel: "7.3.5-1-pve".into(),
                 level: 2,
                 reason: "regression".into(),
-                revoked: Utc::now(),
+                revoked: Timestamp::now(),
             },
-            Utc::now(),
+            Timestamp::now(),
         );
         std::fs::write(t.path().join("v1/revoked.json"), l.to_json_pretty()).unwrap();
 
@@ -252,7 +252,7 @@ mod tests {
         assert!(html.contains("href=\"https://example.org/p?a=1&amp;b=2\""));
         assert!(html.contains("<a href=\"manifest.pub\">"));
         assert!(!html.contains("module-cert.der"));
-        assert!(!render(&r, "t", Some("javascript:alert(1)"), Utc::now()).contains("javascript"));
+        assert!(!render(&r, "t", Some("javascript:alert(1)"), Timestamp::now()).contains("javascript"));
         assert!(html.contains("Livepatches &lt;test&gt;"));
         assert!(html.contains("level 2 revoked"));
         assert!(html.contains("level 1<br>"));
@@ -288,9 +288,9 @@ mod tests {
                     kernel: "7.3.5-1-pve".into(),
                     level,
                     reason: "regression".into(),
-                    revoked: Utc::now(),
+                    revoked: Timestamp::now(),
                 },
-                Utc::now(),
+                Timestamp::now(),
             )
         };
         let now = "2026-11-24T12:00:00Z".parse().unwrap();

@@ -7,7 +7,7 @@
 //! sequence number that only goes up, so an old list cannot be replayed to
 //! un-revoke a module.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 pub const FORMAT_VERSION: u32 = 1;
@@ -24,7 +24,7 @@ pub struct RevocationList {
     pub format: u32,
     /// Increases with every published list.
     pub sequence: u64,
-    pub issued: DateTime<Utc>,
+    pub issued: Timestamp,
     #[serde(default)]
     pub revoked: Vec<Revoked>,
 }
@@ -37,12 +37,12 @@ pub struct Revoked {
     pub kernel: String,
     pub level: u32,
     pub reason: String,
-    pub revoked: DateTime<Utc>,
+    pub revoked: Timestamp,
 }
 
 impl Default for RevocationList {
     fn default() -> Self {
-        Self { format: FORMAT_VERSION, sequence: 0, issued: DateTime::<Utc>::UNIX_EPOCH, revoked: vec![] }
+        Self { format: FORMAT_VERSION, sequence: 0, issued: Timestamp::UNIX_EPOCH, revoked: vec![] }
     }
 }
 
@@ -77,7 +77,7 @@ impl RevocationList {
     }
 
     /// Add an entry (or update its reason) and bump the sequence.
-    pub fn revoke(&mut self, entry: Revoked, now: DateTime<Utc>) {
+    pub fn revoke(&mut self, entry: Revoked, now: Timestamp) {
         self.revoked.retain(|r| r.sha256 != entry.sha256);
         self.revoked.push(entry);
         self.revoked.sort_by(|a, b| (&a.kernel, a.level).cmp(&(&b.kernel, b.level)));
@@ -103,7 +103,7 @@ impl RevocationList {
     /// when `issued` is too old).
     /// Fails, and changes nothing, when the new sequence would reach
     /// `MAX_SEQUENCE`.
-    pub fn reissue(&mut self, now: DateTime<Utc>) -> anyhow::Result<()> {
+    pub fn reissue(&mut self, now: Timestamp) -> anyhow::Result<()> {
         let next = self.sequence.checked_add(1).filter(|n| *n < MAX_SEQUENCE);
         self.sequence = next.ok_or_else(|| anyhow::anyhow!("sequence {} is too high to re-issue", self.sequence))?;
         self.issued = now;
@@ -127,22 +127,35 @@ impl RevocationList {
 mod tests {
     use super::*;
 
+    /// A list as hvpatch 0.3.0 (chrono) wrote it. chrono padded fractional
+    /// seconds to 3, 6 or 9 digits, jiff writes as few as needed; both are
+    /// RFC 3339 in UTC, and chrono reads either form.
+    #[test]
+    fn reads_a_list_written_by_0_3_0() {
+        let text = include_str!("../testdata/v0.3.0/revoked.json");
+        let l = RevocationList::from_json(text.as_bytes()).unwrap();
+        assert_eq!(l.sequence, 7);
+        assert_eq!(l.issued, Timestamp::new(1_795_100_000, 120_000_000).unwrap());
+        assert_eq!(l.revoked[0].revoked, Timestamp::new(1_795_050_000, 456_000).unwrap());
+        assert_eq!(l.to_json_pretty(), text.replace(".120Z", ".12Z"));
+    }
+
     fn entry(sha: char, level: u32) -> Revoked {
         Revoked {
             sha256: sha.to_string().repeat(64),
             kernel: "7.3.5-1-pve".into(),
             level,
             reason: "regression in the field".into(),
-            revoked: Utc::now(),
+            revoked: Timestamp::now(),
         }
     }
 
     #[test]
     fn roundtrip_and_revoke() {
         let mut l = RevocationList::default();
-        l.revoke(entry('b', 2), Utc::now());
-        l.revoke(entry('a', 1), Utc::now());
-        l.revoke(entry('a', 1), Utc::now());
+        l.revoke(entry('b', 2), Timestamp::now());
+        l.revoke(entry('a', 1), Timestamp::now());
+        l.revoke(entry('a', 1), Timestamp::now());
         assert_eq!(l.sequence, 3);
         assert_eq!(l.revoked.len(), 2);
         assert_eq!(l.revoked[0].level, 1);
@@ -165,12 +178,12 @@ mod tests {
     #[test]
     fn reissue_refuses_a_too_high_sequence() {
         let mut l = RevocationList::default();
-        l.revoke(entry('a', 1), Utc::now());
+        l.revoke(entry('a', 1), Timestamp::now());
         l.sequence = MAX_SEQUENCE - 1;
-        assert!(l.reissue(Utc::now()).is_err());
+        assert!(l.reissue(Timestamp::now()).is_err());
         assert_eq!(l.sequence, MAX_SEQUENCE - 1);
         l.sequence = u64::MAX;
-        assert!(l.reissue(Utc::now()).is_err());
+        assert!(l.reissue(Timestamp::now()).is_err());
         assert!(l.check_sequence().is_err());
         l.sequence = MAX_SEQUENCE - 1;
         l.check_sequence().unwrap();
@@ -181,7 +194,7 @@ mod tests {
     fn rejects_bad_entries() {
         let mut l = RevocationList::default();
         assert!(l.validate().is_err(), "sequence 0");
-        l.revoke(entry('a', 1), Utc::now());
+        l.revoke(entry('a', 1), Timestamp::now());
         l.revoked[0].sha256 = "A".repeat(64);
         assert!(l.validate().is_err());
         assert!(

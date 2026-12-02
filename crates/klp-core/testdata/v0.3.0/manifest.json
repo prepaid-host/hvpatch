@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "kernel": "7.3.5-1-pve",
+  "kernel_build_id": "0123456789abcdef0123456789abcdef01234567",
+  "level": 3,
+  "ring": "stable",
+  "module": "klp_hvp_7_3_5_1_p3.ko",
+  "module_name": "klp_hvp_7_3_5_1_p3",
+  "sha256": "abababababababababababababababababababababababababababababababab",
+  "built": "2026-11-18T11:06:40.123456789Z",
+  "expires": "2026-12-18T11:06:40Z",
+  "fixes": [],
+  "not_covered": []
+}

@@ -15,7 +15,7 @@
 //! and not something that happens automatically after N hours, even if the
 //! canary nodes are on fire.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 pub const FORMAT_VERSION: u32 = 1;
@@ -46,10 +46,10 @@ pub struct Manifest {
     pub module_name: String,
     /// SHA-256 of the signed module file (hex).
     pub sha256: String,
-    pub built: DateTime<Utc>,
+    pub built: Timestamp,
     /// After this point the agent refuses to apply the manifest. Protects
     /// against freeze attacks and against a project that silently stopped.
-    pub expires: DateTime<Utc>,
+    pub expires: Timestamp,
     #[serde(default)]
     pub fixes: Vec<Fix>,
     #[serde(default)]
@@ -136,7 +136,7 @@ pub enum ManifestError {
     #[error("kernel build-id must be lowercase hex")]
     BuildId,
     #[error("expires ({expires}) is not after built ({built})")]
-    Validity { built: DateTime<Utc>, expires: DateTime<Utc> },
+    Validity { built: Timestamp, expires: Timestamp },
     #[error("level 0 is reserved for \"no livepatch\"")]
     LevelZero,
     #[error("{0} has an unexpected format")]
@@ -228,6 +228,17 @@ fn is_plain_ko_name(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A manifest as hvpatch 0.3.0 (chrono) wrote it reads to the same
+    /// instants and is written back byte for byte.
+    #[test]
+    fn reads_a_manifest_written_by_0_3_0() {
+        let text = include_str!("../testdata/v0.3.0/manifest.json");
+        let m = Manifest::from_json(text.as_bytes()).unwrap();
+        assert_eq!(m.built, Timestamp::new(1_795_000_000, 123_456_789).unwrap());
+        assert_eq!(m.expires, Timestamp::from_second(1_797_592_000).unwrap());
+        assert_eq!(m.to_json_pretty(), text);
+    }
 
     pub fn sample() -> Manifest {
         Manifest {

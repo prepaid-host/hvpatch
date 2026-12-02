@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,7 +47,7 @@ pub struct Attempt {
     pub level: u32,
     pub sha256: String,
     pub module: String,
-    pub started: DateTime<Utc>,
+    pub started: Timestamp,
 }
 
 /// A module that failed or was interrupted. The timer and the boot unit do
@@ -56,7 +56,7 @@ pub struct Attempt {
 pub struct Quarantine {
     pub level: u32,
     pub reason: String,
-    pub since: DateTime<Utc>,
+    pub since: Timestamp,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -74,7 +74,7 @@ pub struct KernelState {
     /// gives a known state again. Cleared by the next state change.
     pub stuck: bool,
     pub signed_by: Option<String>,
-    pub updated: Option<DateTime<Utc>>,
+    pub updated: Option<Timestamp>,
     pub attempt: Option<Attempt>,
     /// sha256 of the module -> why it is quarantined.
     pub quarantined: BTreeMap<String, Quarantine>,
@@ -172,6 +172,19 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
 mod tests {
     use super::*;
 
+    /// state.json as hvpatch 0.3.0 (chrono) wrote it.
+    #[test]
+    fn reads_state_written_by_0_3_0() {
+        let s = State::load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/v0.3.0/state.json"))).unwrap();
+        assert_eq!(s.revocation_sequence, 7);
+        let k = &s.kernels["7.3.5-1-pve"];
+        assert_eq!(k.highest_accepted, 3);
+        assert_eq!(k.updated, Some(Timestamp::from_second(1_795_200_000).unwrap()));
+        assert_eq!(k.attempt.as_ref().unwrap().started, Timestamp::new(1_795_200_001, 987_654_321).unwrap());
+        let q = &k.quarantined["ef".repeat(32).as_str()];
+        assert_eq!((q.level, q.since), (2, Timestamp::new(1_795_150_000, 500_000_000).unwrap()));
+    }
+
     #[test]
     fn old_state_without_revoked_seen_loads() {
         let s: State = serde_json::from_str(r#"{"kernels":{},"revocation_sequence":3}"#).unwrap();
@@ -187,7 +200,7 @@ mod tests {
         for i in 0..20 {
             let k = s.kernel(&format!("7.3.{i}-1-pve"));
             k.highest_accepted = i;
-            k.updated = Some(DateTime::from_timestamp(1_800_000_000 + i as i64, 0).unwrap());
+            k.updated = Some(Timestamp::from_second(1_800_000_000 + i as i64).unwrap());
         }
         s.save(&p).unwrap();
         let back = State::load(&p).unwrap();
@@ -203,7 +216,7 @@ mod tests {
             kernel: kernel.into(),
             level: 1,
             reason: "test".into(),
-            revoked: DateTime::from_timestamp(1_800_000_000, 0).unwrap(),
+            revoked: Timestamp::from_second(1_800_000_000).unwrap(),
         };
         let mut s = State::default();
         s.kernel("known");

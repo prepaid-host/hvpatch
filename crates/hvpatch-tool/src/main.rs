@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
-use chrono::{Duration, Utc};
 use clap::{Parser, Subcommand};
+use jiff::{SignedDuration, Timestamp};
 use klp_core::manifest::{FORMAT_VERSION, Manifest, RINGS};
 use klp_core::naming;
 use klp_core::revocation::{RevocationList, Revoked};
@@ -350,7 +350,7 @@ fn run(cli: Cli) -> Result<bool> {
             let tc = if trusted_comment.is_empty() {
                 format!(
                     "timestamp:{}\tfile:{}",
-                    Utc::now().timestamp(),
+                    Timestamp::now().as_second(),
                     file.file_name().unwrap_or_default().to_string_lossy()
                 )
             } else {
@@ -519,7 +519,7 @@ fn run(cli: Cli) -> Result<bool> {
             if !errs.is_empty() {
                 bail!("module and catalog disagree:\n  {}", errs.join("\n  "));
             }
-            let built = Utc::now();
+            let built = Timestamp::now();
             let m = Manifest {
                 format: FORMAT_VERSION,
                 kernel: r.kernel.clone(),
@@ -530,7 +530,7 @@ fn run(cli: Cli) -> Result<bool> {
                 module_name,
                 sha256: hex::encode(Sha256::digest(&bytes)),
                 built,
-                expires: built + Duration::days(valid_days),
+                expires: built + SignedDuration::from_hours(24 * valid_days),
                 fixes,
                 not_covered: r.not_covered.clone(),
                 superseded_by_kernel: superseded_by,
@@ -663,7 +663,7 @@ fn run(cli: Cli) -> Result<bool> {
         }
         Cmd::StatusPage { repo, title, project_url, out } => {
             let r = statuspage::load(&repo)?;
-            write(&out, statuspage::render(&r, &title, project_url.as_deref(), Utc::now()).as_bytes())?;
+            write(&out, statuspage::render(&r, &title, project_url.as_deref(), Timestamp::now()).as_bytes())?;
             println!("{} kernel(s) -> {}", r.kernels.len(), out.display());
             Ok(true)
         }
@@ -679,7 +679,7 @@ fn run(cli: Cli) -> Result<bool> {
                 bail!("{} is not the module of {kernel} level {level} ({expected}.ko)", module.display());
             }
             let sha = hex::encode(Sha256::digest(read(&module)?));
-            let now = Utc::now();
+            let now = Timestamp::now();
             l.revoke(Revoked { sha256: sha.clone(), kernel, level, reason, revoked: now }, now);
             l.validate()?;
             write(&list, l.to_json_pretty().as_bytes())?;
@@ -690,7 +690,7 @@ fn run(cli: Cli) -> Result<bool> {
             let mut l =
                 RevocationList::from_json(&read(&list)?).with_context(|| format!("reading {}", list.display()))?;
             l.check_sequence()?;
-            l.reissue(Utc::now())?;
+            l.reissue(Timestamp::now())?;
             l.validate()?;
             write(&list, l.to_json_pretty().as_bytes())?;
             println!("{}", l.sequence);
@@ -804,18 +804,18 @@ fn check_manifest(manifest: &Path, resolved: &Path, module: &Path, qemu_ok: Opti
 /// let an old manifest (one a repository host put back, say) come back to
 /// life with a fresh expiry.
 fn refuse_expired(m: &Manifest) -> anyhow::Result<()> {
-    if m.expires <= Utc::now() {
+    if m.expires <= Timestamp::now() {
         bail!("the manifest expired at {}; publish a fresh level instead", m.expires);
     }
     Ok(())
 }
 
 /// A new expiry `days` from now; it must lie after the current one.
-fn renewed_expiry(m: &Manifest, days: i64) -> anyhow::Result<chrono::DateTime<Utc>> {
+fn renewed_expiry(m: &Manifest, days: i64) -> anyhow::Result<Timestamp> {
     if !(1..=366).contains(&days) {
         bail!("--valid-days must be between 1 and 366");
     }
-    let expires = Utc::now() + Duration::days(days);
+    let expires = Timestamp::now() + SignedDuration::from_hours(24 * days);
     if expires <= m.expires {
         bail!("the manifest already expires at {}, not before {}", m.expires, expires);
     }
