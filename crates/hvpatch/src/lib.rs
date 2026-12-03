@@ -13,6 +13,7 @@ pub mod fake;
 pub mod kernel;
 pub mod linux;
 pub mod lock;
+pub mod notify;
 pub mod repo;
 pub mod report;
 pub mod setup;

@@ -65,6 +65,9 @@ making you trust a third party.
   quarantined and never loaded again automatically; in a cluster only one
   node loads at a time. A level that misbehaves in the field can be revoked
   centrally: nodes go back to the level before it.
+- **Tells you when something changes.** A new level, a failure, a CVE that
+  needs a reboot: with `notify = true` the node mails a summary to root, and
+  Proxmox VE's notification system passes it on (mail, Gotify, webhook).
 - **Fits your tooling.** Exit codes, `--json`, Prometheus metrics, hook
   scripts. Ansible decides the order in your fleet; there is no control
   server.
@@ -169,6 +172,7 @@ Details: [docs/architecture.md](docs/architecture.md).
 | `hvpatch apply [--level N]` | Fetch, verify and load the livepatch for the running kernel |
 | `hvpatch revert` | Disable and unload; hold until the next explicit `apply` |
 | `hvpatch auto enable\|disable` | Hourly timer for new levels (off by default) |
+| `hvpatch notify test` | Send a test notification with the current status |
 | `hvpatch mok enroll` | Enroll the module certificate for Secure Boot |
 
 `status` with a fix that needs a reboot (example output):
@@ -217,6 +221,14 @@ written whenever that directory exists (it does once the node_exporter
 textfile collector is set up). Set `textfile_dir` to change or `""` to turn
 it off.
 </details>
+
+Notifications: with `notify = true` in `/etc/hvpatch/hvpatch.toml`, `apply`
+(also from the timer), the boot reload and `revert` mail a summary to root
+whenever the status changed since the last one: a new level and the CVEs it
+fixes, a failed or quarantined level, a CVE that needs a reboot, a newer
+kernel waiting for a reboot, an expired manifest. Proxmox VE turns mail for
+root into a `system-mail` notification and routes it to the targets under
+Datacenter → Notifications. `hvpatch notify test` sends one right away.
 
 ## Limits
 

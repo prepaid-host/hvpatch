@@ -156,6 +156,14 @@ itself.
   hold back the timer; an operator's `apply` is not affected.
 - **Tracing.** kprobes and BPF programs on a function the patch replaces
   are reported (or refused with `refuse_on_trace_conflict`).
+- **Notifications** (`notify = true`): after `apply`, the boot reload and
+  `revert`, a summary goes to root with sendmail when the status changed
+  since the last notification (new level and newly fixed CVEs, failure,
+  quarantine, CVEs or a kernel that need a reboot, expired manifest).
+  Proxmox VE turns mail for root into a `system-mail` notification event
+  and routes it to its configured targets; the Perl API of the notification
+  system is not a supported interface. A failed notification is logged and
+  retried on the next run, and never affects a livepatch.
 - **Hooks** run like run-parts, with a timeout, only if owned by root and
   not writable by others, with `HVPATCH_MODE` = apply, boot or restore.
 - **One owner.** Atomic replace disables all other livepatches. A foreign
@@ -177,6 +185,7 @@ itself.
 | `/var/lib/hvpatch/state.json` | per kernel: highest accepted, desired level, hold, phase, last error |
 | `/var/lib/hvpatch/cache/<kver>/<level>/` | module, manifest and signature for boot and restore (three levels kept) |
 | `/var/lib/hvpatch/revoked.json` (+ `.minisig`) | last accepted revocation list |
+| `/var/lib/hvpatch/notified.json` | the status the last notification described (`notify = true`) |
 | `/run/hvpatch/effective_version`, `fixed_cves` | effective kernel version and CVEs fixed live, for scanners |
 | `/var/lib/prometheus/node-exporter/hvpatch.prom` | metrics |
 

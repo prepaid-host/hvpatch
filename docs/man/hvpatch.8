@@ -72,6 +72,13 @@ which runs
 .B apply
 hourly. Disabled by default.
 .TP
+.B notify test
+Mail the current status to
+.B notify_to
+as a test of the notification path, whether
+.B notify
+is on or not.
+.TP
 .B mok enroll
 Import the module signing certificate as Machine Owner Key. Confirm the
 enrollment in MokManager on the console during the next boot.
@@ -185,6 +192,22 @@ lists the CVEs fixed live.
 .TP
 .I /var/lib/hvpatch/
 State, module cache and the last accepted revocation list.
+.TP
+.I /var/lib/hvpatch/notified.json
+The status the last notification described. With
+.B notify = true
+in the configuration,
+.BR apply ,
+the boot reload and
+.B revert
+mail a summary to
+.B notify_to
+(root) with
+.B sendmail
+when the status changed since then. Proxmox VE routes mail for root to the
+targets configured under Datacenter \(-> Notifications. A failed
+notification is logged and retried on the next run; it never affects a
+livepatch.
 .TP
 .I /var/lib/prometheus/node-exporter/hvpatch.prom
 Metrics for the node_exporter textfile collector.

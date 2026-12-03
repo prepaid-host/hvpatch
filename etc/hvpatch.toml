@@ -64,3 +64,13 @@ ring = "stable"
 # Effective kernel version and fixed CVEs for vulnerability scanners:
 # <run_dir>/effective_version (e.g. "7.3.4-1-pve+hvpatch.2") and fixed_cves.
 # run_dir = "/run/hvpatch"
+
+# Mail a summary to notify_to whenever the livepatch status changes: a new
+# level and the CVEs it fixes, a failure, a CVE that needs a reboot, a newer
+# kernel waiting for a reboot, an expired manifest. Checked after apply (also
+# from the timer), the boot reload and revert. Proxmox VE routes mail for
+# root to the targets under Datacenter > Notifications (mail, Gotify,
+# webhook). Test it with `hvpatch notify test`.
+# notify = false
+# notify_to = "root"
+# sendmail = "/usr/sbin/sendmail"

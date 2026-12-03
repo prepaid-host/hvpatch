@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Notifications. With `notify = true`, `apply` (also from the timer), the
+  boot reload and `revert` mail a summary to root when the status changed
+  since the last notification: a new level and the CVEs it fixes, a failed
+  or quarantined level, a CVE that needs a reboot, a newer kernel waiting
+  for a reboot, an expired manifest. Proxmox VE routes mail for root through
+  its notification system (mail, Gotify, webhook). `hvpatch notify test`
+  sends one right away. Off by default.
+
 ### Changed
 
 - The CVE watcher reports far fewer false positives on 7.0 kernels. The tree
