@@ -4,6 +4,7 @@
 //! kernel log output.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::rc::Rc;
@@ -54,6 +55,8 @@ pub struct FakeState {
     pub no_replace: bool,
     /// Kernel releases in /boot.
     pub installed: Vec<String>,
+    /// Keyring serial to member serials (KEYCTL_READ).
+    pub keyrings: HashMap<i32, Vec<i32>>,
     /// Chronological record of mutating calls, for assertions.
     pub calls: Vec<String>,
     pub slept: Duration,
@@ -86,6 +89,7 @@ impl FakeKernel {
                 traced: vec![],
                 no_replace: false,
                 installed: vec![release.into()],
+                keyrings: HashMap::new(),
                 calls: vec![],
                 slept: Duration::ZERO,
             }),
@@ -281,6 +285,13 @@ impl KernelOps for FakeKernel {
         let mut st = self.st.borrow_mut();
         Self::tick_puts(&mut st);
         Ok(st.modules.clone())
+    }
+
+    fn keyring_members(&self, keyring: i32) -> Result<Vec<i32>> {
+        match self.st.borrow().keyrings.get(&keyring) {
+            Some(m) => Ok(m.clone()),
+            None => bail!("no such keyring"),
+        }
     }
 
     fn tainted(&self) -> Result<u64> {

@@ -120,6 +120,8 @@ pub trait KernelOps {
     fn unload_module(&self, name: &str) -> Result<()>;
     fn modules(&self) -> Result<Vec<ModuleInfo>>;
     fn tainted(&self) -> Result<u64>;
+    /// Members of a keyring (KEYCTL_READ).
+    fn keyring_members(&self, keyring: i32) -> Result<Vec<i32>>;
     fn kmsg_watch(&self) -> Result<Box<dyn KmsgWatch>>;
     /// Tasks whose patch_state is not yet `target` (1 = patched,
     /// 0 = unpatched) during a transition.

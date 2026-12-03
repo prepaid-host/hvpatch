@@ -227,7 +227,12 @@ fn run(cli: Cli) -> Result<i32> {
                     );
                     return Ok(0);
                 }
-                _ => {}
+                Some(check::MokState::InDb) => {
+                    println!("{} is already in the UEFI db; no MOK needed", cert.display());
+                    return Ok(0);
+                }
+                Some(check::MokState::Blocked(x)) => bail!("{} is blocked in {x}", cert.display()),
+                Some(check::MokState::NotEnrolled) | None => {}
             }
             println!(
                 "Importing {} as Machine Owner Key. mokutil asks for a one-time password.\n\

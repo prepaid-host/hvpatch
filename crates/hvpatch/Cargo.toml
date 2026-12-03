@@ -36,6 +36,7 @@ toml.workspace = true
 libc.workspace = true
 ureq = { workspace = true, optional = true }
 tempfile.workspace = true
+x509-cert.workspace = true
 
 [dev-dependencies]
 klp-core = { path = "../klp-core", features = ["sign"] }

@@ -147,6 +147,10 @@ impl KernelOps for LinuxKernel {
         Ok(out)
     }
 
+    fn keyring_members(&self, keyring: i32) -> Result<Vec<i32>> {
+        sys::keyring_members(keyring)
+    }
+
     fn tainted(&self) -> Result<u64> {
         Ok(read_trim(&self.p("/proc/sys/kernel/tainted"))?.parse()?)
     }
@@ -246,6 +250,25 @@ mod sys {
         })
     }
 
+    pub fn keyring_members(id: i32) -> Result<Vec<i32>> {
+        let read = |buf: *mut u8, len: usize| {
+            // SAFETY: `buf` is NULL with len 0, or points to `len` writable bytes.
+            unsafe { libc::syscall(libc::SYS_keyctl, libc::KEYCTL_READ as libc::c_long, id, buf, len) }
+        };
+        let need = read(std::ptr::null_mut(), 0);
+        if need < 0 {
+            bail!("keyctl read {id:08x}: {}", std::io::Error::last_os_error());
+        }
+        let mut buf = vec![0u8; need as usize];
+        let got = read(buf.as_mut_ptr(), buf.len());
+        if got < 0 {
+            bail!("keyctl read {id:08x}: {}", std::io::Error::last_os_error());
+        }
+        // The members can change between the two calls.
+        buf.truncate((got as usize).min(buf.len()));
+        Ok(buf.as_chunks::<4>().0.iter().map(|c| i32::from_ne_bytes(*c)).collect())
+    }
+
     pub fn delete_module(name: &str) -> Result<()> {
         let c = CString::new(name)?;
         // SAFETY: NUL-terminated name; O_NONBLOCK never waits for refcount.
@@ -312,6 +335,10 @@ mod sys {
 
     pub fn finit_module(_: &File) -> Result<(), LoadError> {
         Err(LoadError::Other("module loading is only supported on Linux".into()))
+    }
+
+    pub fn keyring_members(_: i32) -> Result<Vec<i32>> {
+        bail!("keyrings are only available on Linux")
     }
 
     pub fn delete_module(_: &str) -> Result<()> {

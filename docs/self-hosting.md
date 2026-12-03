@@ -198,6 +198,9 @@ loads the module anyway but cannot verify the signature: every load taints
 the kernel with `E` ("signature and/or required key missing"). The agent's
 manifest signature check is what protects these hosts.
 
+Nodes without shim (own Secure Boot keys) enroll the certificate into the
+UEFI db instead; see docs/key-management.md, "UEFI db instead of MOK".
+
 ## 7. Withdrawing a level
 
 If a level misbehaves in the field, revoke it:

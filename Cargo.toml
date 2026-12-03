@@ -29,6 +29,7 @@ ed25519-dalek = "3"
 blake2 = "0.11"
 serde_norway = "0.9"
 tempfile = "3"
+x509-cert = { version = "0.3", default-features = false }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

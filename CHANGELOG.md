@@ -35,6 +35,12 @@ All notable changes to this project are documented here. The format follows
   kernel until the next catalog change. The next run resets the tracked
   files of the prepared tree to its checked commit instead of failing with
   "uncommitted changes"; a tree on another commit is still refused.
+- `hvpatch check` asks the running kernel whether the module certificate
+  is linked into a keyring the kernel uses for modules (`/proc/keys`,
+  `KEYCTL_READ`), so a certificate in the UEFI db (`.platform` keyring) no
+  longer gives a false FAIL; mokutil is used only for pending or blocked
+  enrollment. `hvpatch mok enroll` stops when the certificate is already
+  in db. New dependency: `x509-cert`.
 
 ## [0.4.2] - 2026-11-29
 
