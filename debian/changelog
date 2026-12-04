@@ -1,3 +1,13 @@
+hvpatch (0.5.0-1) trixie; urgency=medium
+
+  * Optional notifications on status changes through Proxmox VE's
+    notification system (notify = true, hvpatch notify test).
+  * hvpatch check asks the running kernel whether it trusts the module
+    certificate; a certificate in the UEFI db works without MOK.
+  * Times are handled with jiff instead of chrono; file formats unchanged.
+
+ -- Christopher Sakel <christopher.sakel@icloud.com>  Fri, 04 Dec 2026 12:00:00 +0000
+
 hvpatch (0.4.2-1) trixie; urgency=medium
 
   * The agent never forgets a revocation from a verified list and

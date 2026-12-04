@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-04
+
+The agent can report status changes through Proxmox VE's notification
+system: a new level and the CVEs it fixes, a failed level, a CVE that needs
+a reboot. `hvpatch check` now asks the running kernel whether it trusts the
+module certificate, so a certificate in the UEFI db works without MOK
+(thanks @WMP). Times are handled with jiff instead of the unmaintained
+chrono; files keep their format. A build killed mid-way no longer blocks
+its kernel.
+
 ### Added
 
 - Notifications. With `notify = true`, `apply` (also from the timer), the
@@ -706,7 +716,8 @@ Use on test hosts only.
 - Release workflow with static binaries, SHA256SUMS and build provenance
   attestations.
 
-[Unreleased]: https://github.com/prepaid-host/hvpatch/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/prepaid-host/hvpatch/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/prepaid-host/hvpatch/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/prepaid-host/hvpatch/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/prepaid-host/hvpatch/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/prepaid-host/hvpatch/compare/v0.3.0...v0.4.0
