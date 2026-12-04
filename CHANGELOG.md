@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- CVE watcher: a draft pull request only for P0 and for CVEs reachable from
+  a guest, and none but P0 while 10 drafts are open (`MAX_OPEN`). Every CVE
+  not in the catalog is listed in one issue that each run keeps current.
+  After the large `vulns.git` update of 2026-12-01 the watcher had opened
+  154 drafts, five per hour.
+
 ## [0.5.0] - 2026-12-04
 
 The agent can report status changes through Proxmox VE's notification

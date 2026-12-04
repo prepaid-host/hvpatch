@@ -115,8 +115,9 @@ waits for it to finish.
 ## CVE watcher
 
 `builder/cve-watch.sh` runs as a second CronJob (hourly in the project's
-setup) and opens a draft pull request for every new kernel CVE that affects
-a served kernel and is not in the catalog:
+setup), lists every kernel CVE that affects a served kernel and is not in
+the catalog in one issue, and opens a draft pull request for the urgent
+ones:
 
 - it scans each served kernel (`SERIES`, `NEWEST`, as the pipeline) with
   `hvpatch-tool cve-scan` against main's catalog, with the kernel CNA's
@@ -146,10 +147,19 @@ a served kernel and is not in the catalog:
   forwards but applies in reverse as contained, like the catalog resolver.
   A backport with different context applies neither way and stays a
   finding. `REVERSE_CHECK=0` turns this off;
-- a CVE at `MAX_PRIORITY` (P1) or above gets a branch `cve/<id>` with a
-  draft `catalog/<id>/meta.yaml` and the mainline fix as `0001-fix.patch`,
-  and a draft pull request with priority, CVSS, KEV, EPSS, the affected
-  kernels and a to-do list. At most `MAX_NEW` (5) per run;
+- the issue "CVE watcher: CVEs not in the catalog" lists every CVE at
+  `MAX_PRIORITY` (P1) or above, P0 and those reachable from a guest first.
+  Its body is replaced when the findings or main's catalog change (the
+  number is kept in `cvewatch/summary-issue.json`); closing it is fine,
+  deleting it makes the next run open a new one;
+- a P0 (known exploited, or critical and reachable from a guest) or a CVE
+  reachable from a guest gets a branch `cve/<id>` with a draft
+  `catalog/<id>/meta.yaml` and the mainline fix as `0001-fix.patch`, and a
+  draft pull request with priority, CVSS, KEV, EPSS, the affected kernels
+  and a to-do list. The other CVEs stay in the issue until they become P0.
+  At most `MAX_NEW` (5) per run, and none but P0 while `MAX_OPEN` (10)
+  drafts are open, so a large update of `vulns.git` does not flood the
+  repository;
 - the first scan of a kernel (the first run, a new Proxmox release, a 7.0
   kernel that just got its commit list) records that kernel's backlog
   without pull requests, except P0 (known exploited, or critical and
@@ -162,8 +172,10 @@ the backport the served kernels need and the functions, sets
 `reviewed_by: ["pending-review"]` and marks the pull request ready for
 review; the pipeline then test-builds it (see above) before the review.
 
-The watcher needs a token with contents and pull request write access
-(`GITHUB_TOKEN_FILE`); without one it only logs what it would open. It
+The watcher needs a token with contents, pull request and issue write
+access (`GITHUB_TOKEN_FILE`); without one it only logs what it would do,
+and without issue access the summary is only written to
+`cvewatch/scan/summary.md`. It
 parses untrusted feeds, so it gets no signing or upload key.
 
 ## Locking
