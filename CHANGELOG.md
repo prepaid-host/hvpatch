@@ -14,6 +14,13 @@ All notable changes to this project are documented here. The format follows
   After the large `vulns.git` update of 2026-12-01 the watcher had opened
   154 drafts, five per hour.
 
+### Security
+
+- serde_json 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650). Exposed was
+  `hvpatch-tool cve-scan`, which parses the CVE feeds (KEV, `vulns.git`) in
+  the builder; the agent parses manifests and revocation lists only after
+  their signature checks out.
+
 ## [0.5.0] - 2026-12-04
 
 The agent can report status changes through Proxmox VE's notification
