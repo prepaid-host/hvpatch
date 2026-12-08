@@ -13,6 +13,10 @@ All notable changes to this project are documented here. The format follows
   not in the catalog is listed in one issue that each run keeps current.
   After the large `vulns.git` update of 2026-12-01 the watcher had opened
   154 drafts, five per hour.
+- Builder: `GITHUB_REPO` has no default any more where a token writes
+  (CVE watcher, pull request reports and the pull request list). Copies of
+  the watcher run elsewhere had opened their summary issues in this
+  repository.
 
 ### Security
 

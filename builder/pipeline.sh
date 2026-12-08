@@ -81,7 +81,7 @@
 #                   mounted into the build container
 #   POD_NAME        owner of the run lock (default the host name)
 #   PR_TESTS        1: test-build pull requests when main is idle (default 0)
-#   GITHUB_REPO     owner/name for pull requests (default prepaid-host/hvpatch)
+#   GITHUB_REPO     owner/name for pull requests; required for reports
 #   GITHUB_TOKEN_FILE  token for commit statuses and comments (publish only)
 #   LOCK_STALE_MIN  age in minutes after which a lock is taken over (420)
 set -euo pipefail
