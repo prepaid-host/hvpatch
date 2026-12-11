@@ -14,11 +14,11 @@
 # All pages are read (100 per page, at most 20 pages, so 2000 pull requests).
 #
 # Environment:
-#   GITHUB_REPO   owner/name (default prepaid-host/hvpatch)
+#   GITHUB_REPO   owner/name; required
 #   GITHUB_API    API base URL (default https://api.github.com)
 source "$(dirname "$0")/lib.sh"
-REPO=${GITHUB_REPO:-prepaid-host/hvpatch}
-[[ $REPO =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "bad GITHUB_REPO"
+REPO=${GITHUB_REPO:-}
+[[ $REPO =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "GITHUB_REPO (owner/name) must be set"
 require curl python3
 PAGE=$(mktemp)
 trap 'rm -f "$PAGE"' EXIT

@@ -10,19 +10,20 @@
 # into the comment as code blocks.
 #
 # Environment:
-#   GITHUB_REPO        owner/name (default prepaid-host/hvpatch)
+#   GITHUB_REPO        owner/name; required (no default, so another
+#                      installation never writes to this project)
 #   GITHUB_API         API base URL (default https://api.github.com)
 #   GITHUB_TOKEN_FILE  token with commit status and pull request write
 #                      access (default /gh/token); without it the result
 #                      stays in the job log only
 source "$(dirname "$0")/lib.sh"
 N=${1:?pr}; SHA=${2:?sha}; KVER=${3:?kver}; RESULT=${4:?result}; OUT=${5:?out dir}
-REPO=${GITHUB_REPO:-prepaid-host/hvpatch}; API=${GITHUB_API:-https://api.github.com}
+REPO=${GITHUB_REPO:-}; API=${GITHUB_API:-https://api.github.com}
 TOKEN_FILE=${GITHUB_TOKEN_FILE:-/gh/token}
 [[ $N =~ ^[0-9]{1,7}$ && $SHA =~ ^[0-9a-f]{40}$ && $KVER =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+-pve$ ]] || die "bad arguments"
 [[ $RESULT =~ ^(passed|none|failed:[a-z]+)$ ]] || die "bad result $RESULT"
-[[ $REPO =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "bad GITHUB_REPO"
 [ -r "$TOKEN_FILE" ] || { log "no GitHub token ($TOKEN_FILE): result not reported"; exit 0; }
+[[ $REPO =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "GITHUB_REPO (owner/name) must be set"
 require curl python3
 
 # The build container could have replaced a directory on the way with a

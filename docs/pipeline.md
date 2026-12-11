@@ -109,7 +109,8 @@ A separate volume for pull request builds would avoid the cold builds.
 Reporting needs a token in `GITHUB_TOKEN_FILE` (default `/gh/token`, mounted
 into the publish container only) with write access to commit statuses and
 pull requests of `GITHUB_REPO`; without one the result is only in the job
-log. A pull request test holds the lock like any run, so a merge to main
+log. `GITHUB_REPO` has no default for reporting: a copy of the builder run
+elsewhere must name its own repository. A pull request test holds the lock like any run, so a merge to main
 waits for it to finish.
 
 ## CVE watcher
@@ -175,8 +176,10 @@ review; the pipeline then test-builds it (see above) before the review.
 The watcher needs a token with contents, pull request and issue write
 access (`GITHUB_TOKEN_FILE`); without one it only logs what it would do,
 and without issue access the summary is only written to
-`cvewatch/scan/summary.md`. It
-parses untrusted feeds, so it gets no signing or upload key.
+`cvewatch/scan/summary.md`. With a token, `GITHUB_REPO` must be set; there
+is no default, so a watcher run elsewhere does not open issues or pull
+requests here. It parses untrusted feeds, so it gets no signing or upload
+key.
 
 ## Locking
 
