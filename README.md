@@ -256,10 +256,11 @@ out of scope.
 | --- | --- | --- |
 | 0 | Module from the Proxmox 7.3 tree loads on an unmodified Proxmox kernel | done (nested PVE 9.2, 7.3.5-1-pve) |
 | 1 | A real CVE fix as livepatch; review of all 2026 kernel PSAs for livepatchability | fixes done on 7.3.4-1-pve with reproducer; PSA review open |
-| 2 | Automatic pipeline: newest 3 kernels, Gate A, QEMU test, signing, repository | `builder/run.sh` per kernel done; scheduled CI planned |
+| 2 | Automatic pipeline: newest kernels, Gate A, QEMU test, signing, repository | done: an unattended pipeline builds the two newest 7.0 and 7.3 kernels every time the catalog or a kernel changes ([docs/pipeline.md](docs/pipeline.md)) |
 | 3 | Agent: check, status, apply, revert, boot unit, .deb, Ansible role | done (Ansible role and Checkmk check in `contrib/`) |
 | 4 | Tests under load, canary on AMD and Intel hardware, 24 h soak | nested tests, stalled transitions, Secure Boot, and a three-node 7.0 cluster with guests under load done; bare-metal canary and 24 h soak open |
-| 5 | Public project builds, status page, APT repository | project builds at mirror.prepaid-host.io (canary), status page and APT repository live |
+| 5 | Public project builds, status page, APT repository | done: project builds at mirror.prepaid-host.io in all three rings, status page and APT repository live |
+| 6 | New kernel CVEs to tested fixes without manual steps | CVE watcher opens a pull request per guest-reachable CVE; simple fixes are triaged and test-built automatically, a maintainer approves with one label; fixes already in stable reach a new kernel's stable after a day |
 | 6 | Default 7.0 kernel series | experimental since 0.3.0 (7.0.14-30-pve); leaves experimental after several releases built and a soak on bare metal |
 
 ## FAQ
