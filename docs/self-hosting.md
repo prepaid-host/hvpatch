@@ -146,7 +146,9 @@ MANIFEST_KEY=… builder/rings.sh /srv/klp ~/hvpatch-keys/manifest.pub /var/lib/
 renews every ring manifest that expires within 10 days (same level and build
 time, new expiry) and promotes by age: canary to early after 3 days, early
 to stable after 7 more, never a revoked level or one listed in the holds
-file. `PROMOTE=0` only renews. The third argument is a state directory that
+file. A level whose fixes all run in stable on another kernel of the same
+series already (same patched functions) goes to stable after 24 hours in
+canary (`PROMOTE_FAST_HOURS`, 0 turns this off). `PROMOTE=0` only renews. The third argument is a state directory that
 only this job writes: it records the highest level each ring served and
 since when, so a repository host that puts an older manifest back cannot
 get it renewed or promoted. Run it from a timer, or let the unattended

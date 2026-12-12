@@ -34,8 +34,9 @@ over an existing pve-klp node; see the [changelog](CHANGELOG.md).*
 > Project builds for the current 7.0 and 7.3 kernels are published at
 > <https://mirror.prepaid-host.io/hvpatch/>, built, tested and signed by
 > [an unattended pipeline](docs/pipeline.md): a new level goes to `canary`
-> first, to `early` after 3 days and to `stable` after 7 more. The catalog
-> is still small, so a kernel can have nothing to patch. Or build your own
+> first, to `early` after 3 days and to `stable` after 7 more; fixes that
+> already run in `stable` reach a new kernel's `stable` after one day. The
+> catalog is still small, so a kernel can have nothing to patch. Or build your own
 > with [docs/self-hosting.md](docs/self-hosting.md). Feedback and
 > [test reports](https://github.com/prepaid-host/hvpatch/issues/new?template=test_report.yml)
 > from non-production hosts are very welcome.
