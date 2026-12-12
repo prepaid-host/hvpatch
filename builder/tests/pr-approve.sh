@@ -27,9 +27,9 @@ def expect(name, got, want):
         fails += 1
 
 
-ev = lambda e, who: {"event": e, "actor": {"login": who}, "label": {"name": "approved"}}
-expect("labeller: last setter", d.labeller([ev("labeled", "x"), ev("labeled", "c-sakel")], "approved"), "c-sakel")
-expect("labeller: removed since", d.labeller([ev("labeled", "c-sakel"), ev("unlabeled", "c-sakel")], "approved"), None)
+ev = lambda e, who, t="2026-12-12T12:00:00Z": {"event": e, "actor": {"login": who}, "label": {"name": "approved"}, "created_at": t}
+expect("labeller: last setter", d.labeller([ev("labeled", "x"), ev("labeled", "c-sakel")], "approved")[0], "c-sakel")
+expect("labeller: removed since", d.labeller([ev("labeled", "c-sakel"), ev("unlabeled", "c-sakel")], "approved"), (None, None))
 st = lambda c, s: {"context": c, "state": s}
 expect("tested: newest per kernel counts",
        d.tested([st("hvpatch/test-build 7.3.7-1-pve", "success"), st("hvpatch/test-build 7.3.7-1-pve", "failure")]), True)
@@ -47,6 +47,7 @@ class API(BaseHTTPRequestHandler):
     statuses = [st("hvpatch/test-build 7.3.7-1-pve", "success")]
     runs = [{"status": "completed", "conclusion": "success"}]
     puts, merges = [], []
+    approval_msg = "catalog: CVE-2026-1234 reviewed by c-sakel"
 
     def log_message(self, *a):
         pass
@@ -61,6 +62,18 @@ class API(BaseHTTPRequestHandler):
 
     def do_GET(self):
         p = self.path
+        A, B = "a" * 40, "b" * 40
+        if p == f"/repos/o/r/commits/{A}":
+            return self.reply({"commit": {"committer": {"date": "2026-12-12T10:00:00Z"}, "message": "draft"},
+                               "parents": [{"sha": "0" * 40}], "files": []})
+        if p == f"/repos/o/r/commits/{B}":
+            return self.reply({"commit": {"committer": {"date": "2026-12-12T13:00:00Z"},
+                                          "message": API.approval_msg},
+                               "parents": [{"sha": A}],
+                               "files": [{"filename": "catalog/CVE-2026-1234/meta.yaml",
+                                          "patch": '@@ -4 +4 @@\n-reviewed_by: ["pending-review"]\n+reviewed_by: ["c-sakel"]'}]})
+        if p == f"/repos/o/r/commits/{B}/statuses?per_page=100":
+            return self.reply([])
         if p.startswith("/repos/o/r/pulls?"):
             self.reply([{"number": 5, "title": "catalog: CVE-2026-1234 x", "labels": [{"name": "approved"}],
                          "head": {"ref": "cve/CVE-2026-1234", "sha": API.sha, "repo": {"full_name": "o/r"}}}])
@@ -103,6 +116,9 @@ def run():
 API.events = [ev("labeled", "mallory")]
 log = run()
 expect("label by someone else: nothing", (len(API.puts), "not set by an approver" in log), (0, True))
+API.events = [ev("labeled", "c-sakel", "2026-12-12T09:00:00Z")]
+log = run()
+expect("label older than the commit: nothing", (len(API.puts), "set it again" in log), (0, True))
 API.events = [ev("labeled", "c-sakel")]
 API.statuses = [st("hvpatch/test-build 7.3.7-1-pve", "failure")]
 log = run()
@@ -115,6 +131,10 @@ API.runs = [{"status": "in_progress", "conclusion": None}]
 log = run()
 expect("CI running: waits", (len(API.merges), "not passed yet" in log), (0, True))
 API.runs = [{"status": "completed", "conclusion": "success"}, {"status": "completed", "conclusion": "skipped"}]
+API.approval_msg = "catalog: something else"
+log = run()
+expect("head is not the approval commit: not merged", (len(API.merges), "not the approval commit" in log), (0, True))
+API.approval_msg = "catalog: CVE-2026-1234 reviewed by c-sakel"
 log = run()
 expect("CI passed: merged with the head sha", (len(API.merges), API.merges[-1].get("sha")), (1, "b" * 40))
 API.meta = META.replace('["vmlinux:f"]', "[]")

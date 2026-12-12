@@ -11,15 +11,20 @@ open pull request from a cve/<id> branch of the repository itself that has
 the label:
 
   1. the label must have been set, last, by one of --approvers (the issue
-     events say who); otherwise nothing happens
+     events say who, read in full), after the commit it approves was
+     made; otherwise nothing happens
   2. catalog/<id>/meta.yaml on the head must be `livepatchable`, have a
      non-empty `functions` list and reviewed_by ["pending-review"], and
      every `hvpatch/test-build <kernel>` status of the head must be
      success (at least one): the reviewer approved what was tested
   3. then the placeholder is replaced with the approver's login and
      committed (contents API, with the blob sha); CI runs on that commit
-  4. a later run merges (squash) once the label is still there, the entry
-     names the approver and every check run of the head has passed
+  4. a later run merges (squash, pinned to the head sha) only if the head
+     is exactly that commit: our message, one parent, only the placeholder
+     line of meta.yaml changed, the parent's test builds all passed and the
+     label was set after the parent was made; and every check run of the
+     head has passed. A push after the approval makes the head something
+     else, and nothing is merged until it is approved again.
 
 Removing the label stops it at any point. Everything from the API is
 checked for its form; nothing here builds or signs anything.
@@ -63,16 +68,38 @@ class GitHub:
 
 
 def labeller(events, label):
-    """Login of whoever set `label` last, or None if it was removed since."""
-    who = None
+    """(login, time) of whoever set `label` last, or (None, None) if it was
+    removed since."""
+    who, when = None, None
     for e in events:
         if not isinstance(e, dict) or (e.get("label") or {}).get("name") != label:
             continue
         if e.get("event") == "labeled":
-            who = (e.get("actor") or {}).get("login")
+            who, when = (e.get("actor") or {}).get("login"), e.get("created_at")
         elif e.get("event") == "unlabeled":
-            who = None
-    return who
+            who, when = None, None
+    return who, when
+
+
+MAX_EVENT_PAGES = 10
+
+
+def all_events(gh, n):
+    """Every issue event of #n, oldest first; None if there are more than
+    MAX_EVENT_PAGES pages (then nothing is decided: fail closed)."""
+    out = []
+    for page in range(1, MAX_EVENT_PAGES + 1):
+        got = gh.call("GET", f"issues/{n}/events?per_page=100&page={page}")
+        if not isinstance(got, list):
+            return None
+        out.extend(got)
+        if len(got) < 100:
+            return out
+    return None
+
+
+def commit_date(c):
+    return ((c.get("commit") or {}).get("committer") or {}).get("date") or ""
 
 
 def meta_state(text):
@@ -112,8 +139,12 @@ def handle(gh, pr, label, approvers):
         return
     if label not in {l.get("name") for l in pr.get("labels") or [] if isinstance(l, dict)}:
         return
-    who = labeller(gh.call("GET", f"issues/{n}/events?per_page=100"), label)
-    if who not in approvers:
+    events = all_events(gh, n)
+    if events is None:
+        log(f"#{n}: too many issue events to tell who set the label; nothing done")
+        return
+    who, when = labeller(events, label)
+    if who not in approvers or not when:
         log(f"#{n}: label {label!r} not set by an approver ({who}); nothing done")
         return
     entry = ref[4:]
@@ -124,10 +155,14 @@ def handle(gh, pr, label, approvers):
     if cls != "livepatchable" or not funcs:
         log(f"#{n}: {entry} is not livepatchable with functions; left to a person")
         return
+    head_commit = gh.call("GET", f"commits/{sha}")
     if revs == ["pending-review"]:
         statuses = gh.call("GET", f"commits/{sha}/statuses?per_page=100")
         if not tested(statuses):
             log(f"#{n}: test builds of {sha[:12]} not all passed; waiting")
+            return
+        if not when > commit_date(head_commit):
+            log(f"#{n}: label set before {sha[:12]} was made; set it again to approve this version")
             return
         new = re.sub(r'^reviewed_by:\s*\["pending-review"\]\s*$', f'reviewed_by: ["{who}"]', text, count=1, flags=re.M)
         gh.call("PUT", f"contents/{path}", {
@@ -138,7 +173,24 @@ def handle(gh, pr, label, approvers):
         })
         log(f"#{n}: {entry} marked reviewed by {who}; merged once CI passes")
         return
-    if revs == [who] or (isinstance(revs, list) and who in revs and "pending-review" not in revs):
+    if revs == [who]:
+        # The head must be our approval commit on top of the tested,
+        # approved commit, and nothing else.
+        parents = head_commit.get("parents") or []
+        files = head_commit.get("files") or []
+        msg = (head_commit.get("commit") or {}).get("message", "")
+        patch = (files[0].get("patch") or "") if len(files) == 1 else ""
+        changed = [l for l in patch.splitlines() if l[:1] in "+-" and not l.startswith(("+++", "---"))]
+        if (msg != f"catalog: {entry} reviewed by {who}" or len(parents) != 1 or len(files) != 1
+                or files[0].get("filename") != path
+                or changed != ['-reviewed_by: ["pending-review"]', f'+reviewed_by: ["{who}"]']):
+            log(f"#{n}: head {sha[:12]} is not the approval commit; remove and set the label again")
+            return
+        parent = gh.call("GET", f"commits/{parents[0]['sha']}")
+        if not tested(gh.call("GET", f"commits/{parents[0]['sha']}/statuses?per_page=100")) \
+                or not when > commit_date(parent):
+            log(f"#{n}: the approved commit {parents[0]['sha'][:12]} is not the tested one; nothing merged")
+            return
         runs = gh.call("GET", f"commits/{sha}/check-runs?per_page=100").get("check_runs") or []
         if not checks_passed(runs):
             log(f"#{n}: CI of {sha[:12]} not passed yet; waiting")
