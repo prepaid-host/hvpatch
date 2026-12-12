@@ -49,6 +49,12 @@ All notable changes to this project are documented here. The format follows
   list covers every kernel; one that exists and is not patched is still an
   error.
 
+- CVE watcher: where the stable maintainers backported a fix to the
+  series of a served kernel (`stable_fix` in `cve-scan --json`), the draft
+  gets that backport as the series patch (`0001-fix-7.3.patch`); the
+  default stays the mainline commit. It is based on that series and
+  applies to its kernels more often.
+
 ### Security
 
 - serde_json 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650). Exposed was

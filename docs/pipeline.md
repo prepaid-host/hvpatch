@@ -212,6 +212,11 @@ every `hvpatch/test-build` status of the head passed; it then replaces the
 placeholder with the approver's login. A later run merges once the label is
 still there and CI passed on that commit. Removing the label stops it.
 
+Where the stable maintainers backported the fix to the series of a served
+kernel (the `stable_fix` that `cve-scan --json` reports from `vulns.git`),
+the watcher adds that commit as the series patch (`"7.3":
+0001-fix-7.3.patch`) next to the mainline commit as `default`.
+
 The watcher needs a token with contents, pull request and issue write
 access (`GITHUB_TOKEN_FILE`); without one it only logs what it would do,
 and without issue access the summary is only written to
