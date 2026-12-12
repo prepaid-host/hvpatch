@@ -145,6 +145,11 @@ pub struct Finding {
     pub mainline_fix: Vec<String>,
     /// Upstream stable release of this series that fixes it, if any.
     pub fixed_upstream_stable: Option<String>,
+    /// The commit of that stable release: the backport the stable
+    /// maintainers made for exactly this series, which applies to a tree
+    /// based on it more often than the mainline commit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stable_fix: Option<String>,
 }
 
 /// Code a guest reaches on a KVM host: the hypervisor itself, its device
@@ -359,6 +364,9 @@ pub fn scan(vulns: &Path, upstream: &str, known: &HashSet<String>, feeds: &Feeds
             let hv = files.iter().any(|f| HYPERVISOR_PATHS.iter().any(|h| f.starts_with(h)));
             let kev = feeds.kev.contains(&id);
             let epss = feeds.epss.get(&id).copied();
+            let stable_fix = fix_stable.as_deref().and_then(|v| {
+                dyads.iter().find(|d| d.fixed.as_deref() == Some(v)).and_then(|d| d.fixed_commit.clone())
+            });
             out.push(Finding {
                 priority: priority(cvss, kev, epss, hv).into(),
                 mainline_fix,
@@ -371,6 +379,7 @@ pub fn scan(vulns: &Path, upstream: &str, known: &HashSet<String>, feeds: &Feeds
                 hypervisor_relevant: hv,
                 files,
                 fixed_upstream_stable: fix_stable,
+                stable_fix,
             });
         }
     }
@@ -505,7 +514,14 @@ mod tests {
         assert_eq!(f[0].priority, "P0");
         assert_eq!(f[0].cvss, Some(9.3));
         assert_eq!(f[0].mainline_fix, vec!["ddd"]);
+        assert_eq!(f[0].stable_fix, None, "7.0 has no stable fix in DYAD");
         assert!(draft_meta(&f[0]).contains("upstream_commits: [\"ddd\"]"));
+        // 7.2.10: the 7.2.11 stable release fixes it, and its commit is the
+        // backport for that series.
+        let f72 = scan(t.path(), "7.2.10", &HashSet::new(), &feeds).unwrap();
+        assert_eq!(f72[0].fixed_upstream_stable.as_deref(), Some("7.2.11"));
+        assert_eq!(f72[0].stable_fix.as_deref(), Some("ccc"));
+        assert!(serde_json::to_string(&f72[0]).unwrap().contains(r#""stable_fix":"ccc""#));
         let known: HashSet<String> = ["CVE-2026-1".to_string()].into();
         assert!(scan(t.path(), "7.0.14", &known, &feeds).unwrap().is_empty());
         // A backport in the tree names the mainline commit.
@@ -548,6 +564,7 @@ mod tests {
             files: files.iter().map(|s| s.to_string()).collect(),
             mainline_fix: vec![],
             fixed_upstream_stable: None,
+            stable_fix: None,
         };
         let nb = load_not_built("./drivers/vfio/platform/vfio_platform_common.c\narch/arm64/kvm/mmu.c\n\n");
         assert!(nb.contains("drivers/vfio/platform/vfio_platform_common.c"));
