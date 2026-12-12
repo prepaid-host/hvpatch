@@ -18,6 +18,12 @@ All notable changes to this project are documented here. The format follows
   the watcher run elsewhere had opened their summary issues in this
   repository.
 
+- Rings: a level whose fixes already run in stable on another kernel of
+  the same series, with the same patched functions, reaches stable after
+  24 hours in canary instead of 10 days (`PROMOTE_FAST_HOURS`). A new
+  Proxmox kernel no longer leaves stable nodes without their fixes for ten
+  days.
+
 ### Security
 
 - serde_json 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650). Exposed was

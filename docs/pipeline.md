@@ -41,6 +41,12 @@ also runs `builder/rings.sh`:
 - a level moves from canary to early after `PROMOTE_EARLY_DAYS` (3) and
   from early to stable after `PROMOTE_STABLE_DAYS` (7) more, one ring per
   run;
+- fast track: a level whose fixes all run in stable already, with the same
+  patched functions, on another kernel of the same series goes from canary
+  to stable after `PROMOTE_FAST_HOURS` (24; 0 turns it off). This covers a
+  new Proxmox kernel that gets the same fixes rebuilt: only the build is
+  new, and Gate A and the QEMU test check it like any other. The reference
+  must verify and must not be revoked;
 - a level listed in `rings/holds` (by pull request) or revoked is not
   promoted;
 - every ring manifest that expires within `RENEW_DAYS` (10) is re-signed

@@ -5,6 +5,16 @@
 #     PROMOTE_EARLY_DAYS (default 3), and early -> stable once it has been
 #     in early for PROMOTE_STABLE_DAYS (default 7); a level moves at most
 #     one ring per run
+#   - fast track: a level whose fixes all run in stable already, with the
+#     same patched functions, on another kernel of the same series (7.0,
+#     7.3) goes from canary to early and on to stable in one run once it
+#     has been in canary for PROMOTE_FAST_HOURS (default 24; 0 turns the
+#     fast track off). This is the case when Proxmox ships a new kernel
+#     and the pipeline rebuilds the same fixes for it: the fixes were
+#     already tested in the rings, only the build is new, and the build is
+#     checked by Gate A and the QEMU test like every other one. The
+#     reference must verify, be served in stable and not be revoked; a held
+#     level waits as usual
 #   - renew every ring manifest that expires within RENEW_DAYS (default 10):
 #     same level and build time, a new expiry VALID_DAYS (default 30) from
 #     now. Without this, a kernel that gets no new level stops being
@@ -64,10 +74,11 @@ REPO=${1:?usage: rings.sh <repo-root> <manifest-pubkey> <state-dir> [holds-file]
 PUB=${2:?pubkey}; STATE=${3:?state dir}; HOLDS=${4:-}; TRUSTED=${5:-}
 require hvpatch-tool python3 date
 EARLY_DAYS=${PROMOTE_EARLY_DAYS:-3}; STABLE_DAYS=${PROMOTE_STABLE_DAYS:-7}
+FAST_HOURS=${PROMOTE_FAST_HOURS:-24}
 RENEW_DAYS=${RENEW_DAYS:-10}; VALID_DAYS=${VALID_DAYS:-30}
 REISSUE_DAYS=${REVOCATIONS_REISSUE_DAYS:-3}
-for n in "$EARLY_DAYS" "$STABLE_DAYS" "$RENEW_DAYS" "$VALID_DAYS" "$REISSUE_DAYS"; do
-  [[ "$n" =~ ^[0-9]{1,3}$ ]] || die "day counts must be small integers"
+for n in "$EARLY_DAYS" "$STABLE_DAYS" "$FAST_HOURS" "$RENEW_DAYS" "$VALID_DAYS" "$REISSUE_DAYS"; do
+  [[ "$n" =~ ^[0-9]{1,3}$ ]] || die "day and hour counts must be small integers"
 done
 [ -z "$HOLDS" ] || [ -f "$HOLDS" ] || die "holds file $HOLDS not found"
 [ -z "$TRUSTED" ] || [ -f "$TRUSTED" ] || die "trusted revocations file $TRUSTED not found"
@@ -217,21 +228,61 @@ check() {
   LEVEL=$level; SHA=$(field "$m" sha256)
 }
 
-# promote <kver> <from> <to> <days>
+# proven <kver> <manifest>: every fix of <manifest> (id and patched
+# functions) is in one level that stable serves for another kernel of the
+# same series, verified and not revoked. Sets PROVEN_BY to that kernel.
+proven() {
+  local kver=$1 m=$2 series other refs=() k
+  PROVEN_BY=""
+  series=$(cut -d. -f1,2 <<< "$kver")
+  for other in "$REPO"/v1/"$series".*/; do
+    k=$(basename "$other")
+    [[ "$k" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+-pve$ ]] && [ "$k" != "$kver" ] || continue
+    check "$k" stable
+    [ "$LEVEL" -gt 0 ] || continue
+    revoked "$k" "$LEVEL" "$SHA" && continue
+    refs+=("$REPO/v1/$k/stable/manifest.json")
+  done
+  [ "${#refs[@]}" -gt 0 ] || return 1
+  PROVEN_BY=$(python3 -I -c '
+import json, sys
+def fixes(p):
+    return {(f["id"], tuple(sorted(f.get("functions") or []))) for f in json.load(open(p)).get("fixes") or []}
+want = fixes(sys.argv[1])
+for ref in sys.argv[2:]:
+    if want <= fixes(ref):
+        print(json.load(open(ref))["kernel"])
+        break
+' "$m" "${refs[@]}") || return 1
+  [ -n "$PROVEN_BY" ]
+}
+
+# promote <kver> <from> <to> <days>: sets FAST when the fast track was taken
 promote() {
-  local kver=$1 from=$2 to=$3 days=$4 level sha to_level rl since
+  local kver=$1 from=$2 to=$3 days=$4 level sha to_level rl since cl cs wait why=""
+  FAST=0
   check "$kver" "$from"; level=$LEVEL; sha=$SHA
   [ "$level" -gt 0 ] || return 0
   check "$kver" "$to"; to_level=$LEVEL
   read -r rl _ <<< "$(recorded "$kver" "$to")"
   [ "$level" -gt "$to_level" ] && [ "$level" -gt "$rl" ] || return 0
   read -r _ since <<< "$(recorded "$kver" "$from")"
-  [ $(( NOW - since )) -ge $(( days * 86400 )) ] || return 0
+  wait=$(( days * 86400 ))
+  if [ $(( NOW - since )) -lt "$wait" ] && [ "$FAST_HOURS" -gt 0 ] \
+    && proven "$kver" "$REPO/v1/$kver/$from/manifest.json"; then
+    # Counted from the level's arrival in canary, so that it does not wait
+    # in early again.
+    read -r cl cs <<< "$(recorded "$kver" canary)"
+    [ "$cl" = "$level" ] && since=$cs
+    wait=$(( FAST_HOURS * 3600 )); why=" (its fixes run in stable on $PROVEN_BY)"
+  fi
+  [ $(( NOW - since )) -ge "$wait" ] || return 0
   if revoked "$kver" "$level" "$sha"; then log "$kver level $level is revoked; not promoting"; return 0; fi
   if held "$kver" "$level"; then log "$kver level $level is held; not promoting to $to"; return 0; fi
   if VALID_DAYS=$VALID_DAYS "$HERE/promote.sh" "$REPO" "$kver" "$to" "$PUB"; then
     record "$kver" "$to" "$level" "$NOW"
     PROMOTED="$PROMOTED $kver/$to"
+    [ -z "$why" ] || { log "fast track: $kver level $level to $to$why"; FAST=1; }
   else
     log "promoting $kver level $level to $to failed"; BAD=1
   fi
@@ -262,9 +313,11 @@ for base in "$REPO"/v1/*/; do
   kver=$(basename "$base")
   [[ "$kver" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+-pve$ ]] || continue
   if [ "${PROMOTE:-1}" = 1 ]; then
-    # Higher ring first: a level moves at most one ring per run.
+    # Higher ring first: a level moves at most one ring per run, except on
+    # the fast track.
     promote "$kver" early stable "$STABLE_DAYS"
     promote "$kver" canary early "$EARLY_DAYS"
+    [ "$FAST" = 0 ] || promote "$kver" early stable "$STABLE_DAYS"
   fi
   for ring in canary early stable; do renew "$kver" "$ring"; done
 done
