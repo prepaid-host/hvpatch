@@ -133,11 +133,38 @@ ORIG=${ORIG%/}
 [ -n "$ORIG" ] || die "klp-build left no original objects in $TREE/klp-tmp"
 
 log "gate A"
-hvpatch-tool gate-a --module "$OUT/$NAME.ko" --kernel "$KVER" --expected-name "$NAME" \
-  --system-map "$SHIPPED/System.map" --symvers "$SHIPPED/Module.symvers" \
-  --modules-dir "$SHIPPED/modules" \
-  --functions "$FUNCS" --resolved "$OUT/resolved.json" \
-  --diff-log "$DIFFLOG" --originals "$ORIG" | tee "$OUT/gate-a.txt"
+gate_a() {
+  hvpatch-tool gate-a --module "$OUT/$NAME.ko" --kernel "$KVER" --expected-name "$NAME" \
+    --system-map "$SHIPPED/System.map" --symvers "$SHIPPED/Module.symvers" \
+    --modules-dir "$SHIPPED/modules" --functions "$FUNCS" \
+    --diff-log "$DIFFLOG" --originals "$ORIG" "$@"
+}
+# Pull request test builds only (lint lets pending-review drafts through
+# there): if the module's functions differ from the catalog and an entry is
+# still a draft, its list may simply be missing or incomplete. Gate A then
+# runs again without the comparison; if everything else passes, the build
+# counts as passed and functions.txt goes back to the pull request as the
+# proposal (pr-functions.py). Main builds always compare.
+pending_entries() {
+  python3 -I -c '
+import json, os, re, sys
+cat = sys.argv[2]
+for f in json.load(open(sys.argv[1]))["fixes"]:
+    m = os.path.join(cat, f["id"], "meta.yaml")
+    if os.path.isfile(m) and re.search(r"^reviewed_by:.*\bpending-review\b", open(m).read(), re.M):
+        print(f["id"])
+' "$OUT/resolved.json" "$CATALOG"
+}
+if ! gate_a --resolved "$OUT/resolved.json" > "$OUT/gate-a.txt"; then
+  cat "$OUT/gate-a.txt"
+  DRAFTS=$( [ "${HVPATCH_ALLOW_PENDING_REVIEW:-0}" = 1 ] && pending_entries || true )
+  [ -n "$DRAFTS" ] || die "gate A failed"
+  log "functions differ from the catalog; draft entries: $(echo $DRAFTS); Gate A again without the comparison"
+  gate_a | tee "$OUT/gate-a.txt"
+  printf '%s\n' $DRAFTS > "$OUT/functions-discovered"
+else
+  cat "$OUT/gate-a.txt"
+fi
 
 # GPL-2.0 §3: the module is a derived work of the kernel. Ship its complete
 # corresponding source: the patches, the exact kernel source (once per

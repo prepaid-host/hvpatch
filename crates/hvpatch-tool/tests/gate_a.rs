@@ -155,6 +155,18 @@ fn gate_a_requires_module_to_patch_exactly_the_reviewed_functions() {
     assert!(!ok, "{out}");
     assert!(out.contains("cmdline_proc_show is patched by the module but not listed"), "{out}");
     assert!(out.contains("tcp_v4_rcv is listed in the reviewed catalog entries but not patched"), "{out}");
+
+    // One list for every kernel: another kernel's clone name that does not
+    // exist here is a warning; the name that exists here still counts.
+    let (ok, out) = run(r#""vmlinux:cmdline_proc_show", "vmlinux:cmdline_proc_show.isra.0""#);
+    assert!(ok, "{out}");
+    assert!(out.contains("cmdline_proc_show.isra.0 is listed in the catalog but does not exist"), "{out}");
+    // ... but only a name that does not exist: one that exists and is not
+    // patched is still an error, and so is a list of only foreign names.
+    let (ok, out) = run(r#""vmlinux:cmdline_proc_show", "vmlinux:tcp_v4_rcv""#);
+    assert!(!ok && out.contains("tcp_v4_rcv is listed in the reviewed catalog entries but not patched"), "{out}");
+    let (ok, out) = run(r#""vmlinux:cmdline_proc_show.isra.0""#);
+    assert!(!ok && out.contains("cmdline_proc_show is patched by the module but not listed"), "{out}");
 }
 
 #[test]

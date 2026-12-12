@@ -11,7 +11,11 @@
 //!    module, and the position must be resolvable (unique if 0).
 //! 4. Patched functions (from `objtool klp diff`) exist in the shipped
 //!    kernel under exactly that name.
-//! 5. They equal the union of the reviewed catalog `functions`.
+//! 5. They equal the union of the reviewed catalog `functions`. A listed
+//!    function that does not exist in this kernel at all (the same fix is
+//!    an `.isra.0` or `.constprop.0` clone in another kernel, and an
+//!    entry's list covers every kernel) is a warning, not an error: the
+//!    clone that does exist here must still be listed and patched.
 //! 6. Each patched function has an ftrace location in the original object
 //!    (`call __fentry__`); `inline` implies `notrace`, and livepatch cannot
 //!    replace a function without one. Checked on our own original build,
@@ -294,7 +298,28 @@ pub fn run(i: &Inputs) -> Result<Report> {
             let resolved: crate::catalog::Resolved =
                 serde_json::from_slice(&std::fs::read(res).with_context(|| format!("reading {}", res.display()))?)
                     .context("parsing resolved catalog")?;
-            let reviewed: Vec<String> = resolved.fixes.iter().flat_map(|f| f.functions.iter().cloned()).collect();
+            let mut reviewed: Vec<String> = Vec::new();
+            for f in resolved.fixes.iter().flat_map(|f| f.functions.iter()) {
+                let name = normalize(f);
+                let exists = match name.split_once(':') {
+                    Some((obj, func)) => match sh.counts(obj)? {
+                        Some(counts) => counts.get(func).copied().unwrap_or(0) > 0,
+                        // A module that is not shipped: keep it, the
+                        // comparison reports it.
+                        None => true,
+                    },
+                    None => true,
+                };
+                if exists {
+                    reviewed.push(f.clone());
+                } else {
+                    r.warnings.push(format!(
+                        "function {name} is listed in the catalog but does not exist in {}; \
+                         taken as another kernel's name for it",
+                        i.kernel_release
+                    ));
+                }
+            }
             r.errors.extend(compare_function_sets(&list, &reviewed));
             r.compared_with_catalog = true;
         }
