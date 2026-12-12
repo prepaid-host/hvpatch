@@ -88,9 +88,10 @@ echo "deb [signed-by=/usr/share/keyrings/hvpatch-archive.asc] https://mirror.pre
 apt update && apt install hvpatch
 
 # 2. Point it at a repository and its signing key, and check the host
-#    (project builds; or your own repository, see below)
+#    (project builds; or your own repository, see below). stable only gets
+#    levels that ran in canary and early first; canary is for a test node.
 hvpatch setup --repository https://mirror.prepaid-host.io/hvpatch \
-  --key https://mirror.prepaid-host.io/hvpatch/manifest.pub --ring canary
+  --key https://mirror.prepaid-host.io/hvpatch/manifest.pub --ring stable
 
 # 3. Load the livepatch for the running kernel
 hvpatch apply
@@ -128,8 +129,10 @@ hvpatch mok enroll
 Project builds are published at <https://mirror.prepaid-host.io/hvpatch/>
 for the current kernels of the 7.0 and 7.3 series, signed with the keys in
 [`project-keys/`](project-keys/) (compare the key id with `hvpatch check`).
-They start in the `canary` ring. Or build and sign your own with the
-pipeline in this repository: see [docs/self-hosting.md](docs/self-hosting.md).
+New levels start in `canary`; use `stable` on production hosts and
+`canary` on a test node that should see them first. Or build and sign your
+own with the pipeline in this repository: see
+[docs/self-hosting.md](docs/self-hosting.md).
 
 ## How it works
 
@@ -154,8 +157,9 @@ flowchart LR
 - **One cumulative module per kernel.** It contains all fixes and replaces
   its predecessor atomically. At most one livepatch is active per node.
 - **Release rings** `canary` → `early` → `stable` are separately signed
-  manifests. A maintainer promotes a level explicitly; nothing moves on a
-  timer.
+  manifests. Project builds move on by age (3 days in `canary`, 7 in
+  `early`); a self-hosted repository promotes explicitly or the same way
+  ([docs/self-hosting.md](docs/self-hosting.md)).
 - **The build is pinned to the shipped kernel.** The shipped config is
   copied into the tree and compared byte for byte after `make olddefconfig`.
   Any compiler, linker, pahole or rustc difference aborts the build.
