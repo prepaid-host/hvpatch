@@ -59,7 +59,10 @@ applied in catalog order (sorted by CVE id). `hvpatch-tool resolve --tree`
 checks each patch on its own and then all of them one after another; it only
 reads the tree, so read-only trees work. A patch that does not apply to a
 kernel is a kernel mismatch (add a backport, or `--allow-conflicts` to report
-it as "not covered"). Two catalog patches that conflict with each other are
+it as "not covered"). The pipeline's builds use `--allow-conflicts`: the
+entry is shipped as not covered ("backport needed") for that kernel and the
+build log names it, while the other fixes go out; `HVPATCH_STRICT_RESOLVE=1`
+fails the build instead. Two catalog patches that conflict with each other are
 a catalog defect and always fail, with or without `--allow-conflicts`:
 rebase the later patch onto the earlier one.
 
