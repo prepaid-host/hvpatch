@@ -48,6 +48,7 @@ class API(BaseHTTPRequestHandler):
     runs = [{"status": "completed", "conclusion": "success"}]
     puts, merges = [], []
     approval_msg = "catalog: CVE-2026-1234 reviewed by c-sakel"
+    pushed = "2026-12-12T10:00:00Z"
 
     def log_message(self, *a):
         pass
@@ -74,6 +75,8 @@ class API(BaseHTTPRequestHandler):
                                           "patch": '@@ -4 +4 @@\n-reviewed_by: ["pending-review"]\n+reviewed_by: ["c-sakel"]'}]})
         if p == f"/repos/o/r/commits/{B}/statuses?per_page=100":
             return self.reply([])
+        if p.startswith("/repos/o/r/activity?"):
+            return self.reply([{"timestamp": API.pushed, "after": API.sha}])
         if p.startswith("/repos/o/r/pulls?"):
             self.reply([{"number": 5, "title": "catalog: CVE-2026-1234 x", "labels": [{"name": "approved"}],
                          "head": {"ref": "cve/CVE-2026-1234", "sha": API.sha, "repo": {"full_name": "o/r"}}}])
@@ -106,7 +109,7 @@ open(os.path.join(T, "token"), "w").write("x\n")
 
 def run():
     sys.argv = ["pr-approve.py", "--repo", "o/r", "--api", f"http://127.0.0.1:{srv.server_port}",
-                "--token-file", os.path.join(T, "token"), "--approvers", "c-sakel"]
+                "--token-file", os.path.join(T, "token"), "--approvers", "c-sakel", "--state", os.path.join(T, "state.json")]
     err = io.StringIO()
     with redirect_stderr(err):
         d.main()
@@ -118,7 +121,7 @@ log = run()
 expect("label by someone else: nothing", (len(API.puts), "not set by an approver" in log), (0, True))
 API.events = [ev("labeled", "c-sakel", "2026-12-12T09:00:00Z")]
 log = run()
-expect("label older than the commit: nothing", (len(API.puts), "set it again" in log), (0, True))
+expect("label set before the last push: nothing", (len(API.puts), "set it again" in log), (0, True))
 API.events = [ev("labeled", "c-sakel")]
 API.statuses = [st("hvpatch/test-build 7.3.7-1-pve", "failure")]
 log = run()
@@ -135,6 +138,11 @@ API.approval_msg = "catalog: something else"
 log = run()
 expect("head is not the approval commit: not merged", (len(API.merges), "not the approval commit" in log), (0, True))
 API.approval_msg = "catalog: CVE-2026-1234 reviewed by c-sakel"
+saved = open(os.path.join(T, "state.json")).read()
+json.dump({"5": {"approved": "c" * 40, "by": "c-sakel"}}, open(os.path.join(T, "state.json"), "w"))
+log = run()
+expect("approval commit not on the recorded head: not merged", (len(API.merges), "approved head" in log), (0, True))
+open(os.path.join(T, "state.json"), "w").write(saved)
 log = run()
 expect("CI passed: merged with the head sha", (len(API.merges), API.merges[-1].get("sha")), (1, "b" * 40))
 API.meta = META.replace('["vmlinux:f"]', "[]")

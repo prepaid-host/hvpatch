@@ -2,7 +2,7 @@
 """One-click approval for catalog pull requests from the CVE watcher.
 
 usage: pr-approve.py --repo <owner/name> --api <url> --token-file <file>
-                     --approvers <login,...> [--label approved]
+                     --approvers <login,...> --state <file> [--label approved]
 
 A reviewer sets the label (default `approved`) on a cve/<id> pull request.
 The watcher authors these pull requests with the project token, so its
@@ -11,19 +11,22 @@ open pull request from a cve/<id> branch of the repository itself that has
 the label:
 
   1. the label must have been set, last, by one of --approvers (the issue
-     events say who, read in full), after the commit it approves was
-     made; otherwise nothing happens
+     events say who, read in full), after the last push to the branch
+     (GitHub's activity API, a time the server records; commit dates can
+     be set by anyone who pushes), and that push must be the head;
+     otherwise nothing happens
   2. catalog/<id>/meta.yaml on the head must be `livepatchable`, have a
      non-empty `functions` list and reviewed_by ["pending-review"], and
      every `hvpatch/test-build <kernel>` status of the head must be
      success (at least one): the reviewer approved what was tested
-  3. then the placeholder is replaced with the approver's login and
-     committed (contents API, with the blob sha); CI runs on that commit
+  3. then the approved head is recorded in --state, and the placeholder is
+     replaced with the approver's login and committed (contents API, with
+     the blob sha); CI runs on that commit
   4. a later run merges (squash, pinned to the head sha) only if the head
-     is exactly that commit: our message, one parent, only the placeholder
-     line of meta.yaml changed, the parent's test builds all passed and the
-     label was set after the parent was made; and every check run of the
-     head has passed. A push after the approval makes the head something
+     is exactly that commit: our message, one parent which is the head
+     recorded in --state, only the placeholder line of meta.yaml changed,
+     the label still set by that approver; and every check run of the head
+     has passed. A push after the approval makes the head something
      else, and nothing is merged until it is approved again.
 
 Removing the label stops it at any point. Everything from the API is
@@ -33,6 +36,7 @@ checked for its form; nothing here builds or signs anything.
 import argparse
 import base64
 import json
+import os
 import re
 import sys
 import urllib.error
@@ -98,8 +102,27 @@ def all_events(gh, n):
     return None
 
 
-def commit_date(c):
-    return ((c.get("commit") or {}).get("committer") or {}).get("date") or ""
+def last_push(gh, ref):
+    """(time, sha) of the newest push to branch `ref`, as GitHub recorded
+    it, or (None, None)."""
+    got = gh.call("GET", f"activity?ref={urllib.parse.quote('refs/heads/' + ref, safe='')}&per_page=1")
+    if isinstance(got, list) and got and isinstance(got[0], dict):
+        return got[0].get("timestamp"), got[0].get("after")
+    return None, None
+
+
+def load_state(path):
+    try:
+        st = json.load(open(path))
+        return st if isinstance(st, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(path, st):
+    with open(path + ".tmp", "w") as f:
+        json.dump(st, f)
+    os.replace(path + ".tmp", path)
 
 
 def meta_state(text):
@@ -131,7 +154,7 @@ def checks_passed(runs):
                               for r in runs)
 
 
-def handle(gh, pr, label, approvers):
+def handle(gh, pr, label, approvers, state_path):
     n = pr["number"]
     head = pr.get("head") or {}
     ref, sha = head.get("ref") or "", head.get("sha") or ""
@@ -156,14 +179,18 @@ def handle(gh, pr, label, approvers):
         log(f"#{n}: {entry} is not livepatchable with functions; left to a person")
         return
     head_commit = gh.call("GET", f"commits/{sha}")
+    state = load_state(state_path)
     if revs == ["pending-review"]:
         statuses = gh.call("GET", f"commits/{sha}/statuses?per_page=100")
         if not tested(statuses):
             log(f"#{n}: test builds of {sha[:12]} not all passed; waiting")
             return
-        if not when > commit_date(head_commit):
-            log(f"#{n}: label set before {sha[:12]} was made; set it again to approve this version")
+        pushed, pushed_sha = last_push(gh, ref)
+        if not pushed or pushed_sha != sha or not when > pushed:
+            log(f"#{n}: label not set after the last push to {ref}; set it again to approve this version")
             return
+        state[str(n)] = {"approved": sha, "by": who}
+        save_state(state_path, state)
         new = re.sub(r'^reviewed_by:\s*\["pending-review"\]\s*$', f'reviewed_by: ["{who}"]', text, count=1, flags=re.M)
         gh.call("PUT", f"contents/{path}", {
             "message": f"catalog: {entry} reviewed by {who}",
@@ -186,10 +213,9 @@ def handle(gh, pr, label, approvers):
                 or changed != ['-reviewed_by: ["pending-review"]', f'+reviewed_by: ["{who}"]']):
             log(f"#{n}: head {sha[:12]} is not the approval commit; remove and set the label again")
             return
-        parent = gh.call("GET", f"commits/{parents[0]['sha']}")
-        if not tested(gh.call("GET", f"commits/{parents[0]['sha']}/statuses?per_page=100")) \
-                or not when > commit_date(parent):
-            log(f"#{n}: the approved commit {parents[0]['sha'][:12]} is not the tested one; nothing merged")
+        rec = state.get(str(n)) or {}
+        if rec.get("approved") != parents[0].get("sha") or rec.get("by") != who:
+            log(f"#{n}: the approval commit does not sit on the approved head; nothing merged")
             return
         runs = gh.call("GET", f"commits/{sha}/check-runs?per_page=100").get("check_runs") or []
         if not checks_passed(runs):
@@ -201,6 +227,8 @@ def handle(gh, pr, label, approvers):
             "commit_title": f"{pr.get('title', '')[:200]} (#{n})",
             "commit_message": "",
         })
+        state.pop(str(n), None)
+        save_state(state_path, state)
         log(f"#{n}: merged")
         return
     log(f"#{n}: reviewed_by {revs} does not name {who}; nothing done")
@@ -212,6 +240,7 @@ def main():
     a.add_argument("--api", required=True)
     a.add_argument("--token-file", required=True)
     a.add_argument("--approvers", required=True)
+    a.add_argument("--state", required=True, help="approved heads, per pull request")
     a.add_argument("--label", default="approved")
     o = a.parse_args()
     approvers = {x for x in o.approvers.split(",") if LOGIN.match(x)}
@@ -226,7 +255,7 @@ def main():
         return 0
     for pr in prs if isinstance(prs, list) else []:
         try:
-            handle(gh, pr, o.label, approvers)
+            handle(gh, pr, o.label, approvers, o.state)
         except urllib.error.HTTPError as e:
             log(f"#{pr.get('number')}: GitHub HTTP {e.code}; retried next run")
         except (urllib.error.URLError, ValueError, KeyError, TypeError) as e:
