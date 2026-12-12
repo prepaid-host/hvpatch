@@ -45,6 +45,8 @@ jobs:
 
   catalog:
     runs-on: ubuntu-24.04
+    # git.kernel.org fetches have hung for a day; fail and rerun instead.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup toolchain install stable --profile minimal && rustup default stable
@@ -84,7 +86,8 @@ jobs:
             for try in 1 2 3; do
               for r in torvalds/linux stable/linux; do
                 rm -rf one && git init -q one
-                if git -C one fetch -q --depth 2 "https://git.kernel.org/pub/scm/linux/kernel/git/$r.git" "$c" 2>fetch.err; then
+                # A fetch that stalls (it happens) must not hold the job for hours.
+                if timeout 120 git -C one fetch -q --depth 2 "https://git.kernel.org/pub/scm/linux/kernel/git/$r.git" "$c" 2>fetch.err; then
                   git -C one show --format= "$c" > "upstream/$c.diff"
                   continue 3
                 fi
