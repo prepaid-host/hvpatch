@@ -29,6 +29,13 @@
 # The commit list for cve-watch.sh comes from main builds only, made fresh
 # each time and kept in STATE/commits.
 #
+# PR_ONLY=1 (with PR_TESTS=1) makes a job that builds pull requests only,
+# never main: for a second CronJob on its own volume, so that pull request
+# tests neither wait for main nor make its next builds cold. Such a job
+# needs no module, manifest or APT key, and should run with
+# RING_MAINTENANCE=0 (it must not promote or upload anything). Its trees
+# are only ever used by other pull request builds.
+#
 # usage: pipeline.sh <stage>
 #
 # A failed stage records it and later stages skip; publish then marks the
@@ -81,6 +88,7 @@
 #                   mounted into the build container
 #   POD_NAME        owner of the run lock (default the host name)
 #   PR_TESTS        1: test-build pull requests when main is idle (default 0)
+#   PR_ONLY         1: never build main, only pull requests (default 0)
 #   GITHUB_REPO     owner/name for pull requests; required for reports
 #   GITHUB_TOKEN_FILE  token for commit statuses and comments (publish only)
 #   LOCK_STALE_MIN  age in minutes after which a lock is taken over (420)
@@ -154,6 +162,11 @@ if [ "$STAGE" = prepare ]; then
   rsync_remote "${REPO_REMOTE:?REPO_REMOTE not set}" "$PUB/"
   CATALOG="$SRC/catalog" STATE="$STATE" "$HERE/plan.sh" "$PUB" > "$TRUST/plan"
   git -C "$SRC" rev-parse HEAD > "$TRUST/commit"
+  if [ "${PR_ONLY:-0}" = 1 ]; then
+    [ "${PR_TESTS:-0}" = 1 ] || die "PR_ONLY=1 needs PR_TESTS=1"
+    [ "${RING_MAINTENANCE:-1}" = 0 ] || die "PR_ONLY=1 needs RING_MAINTENANCE=0"
+    : > "$TRUST/plan"
+  fi
   if [ ! -s "$TRUST/plan" ] && [ "${PR_TESTS:-0}" = 1 ]; then
     MAIN=$(git -C "$SRC" rev-parse HEAD)
     # Markers of finished pull request builds; publish creates the directory

@@ -110,7 +110,12 @@ anything of the pull request runs (`lock/tainted`, not mounted into the
 build container), and the next main run removes every kernel directory:
 the main builds after a pull request test are cold builds, but nothing a
 pull request left behind ends up in a module signed with the module key.
-A separate volume for pull request builds would avoid the cold builds.
+With `PR_ONLY=1` (and `PR_TESTS=1`, `RING_MAINTENANCE=0`) a second job on a
+volume of its own builds pull requests only, so that main never turns cold
+and pull requests do not wait for main. It needs no module, manifest or APT
+key. Its trees are reused by later pull request builds only, so a pull
+request can at most affect another pull request's test result, never a
+module signed with the module key.
 
 Reporting needs a token in `GITHUB_TOKEN_FILE` (default `/gh/token`, mounted
 into the publish container only) with write access to commit statuses and
