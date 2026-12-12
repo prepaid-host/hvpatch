@@ -61,7 +61,20 @@ log "resolving catalog"
 LINT_ARGS=()
 [ "${HVPATCH_ALLOW_PENDING_REVIEW:-0}" = 1 ] && LINT_ARGS+=(--allow-pending-review)
 hvpatch-tool lint --catalog "$CATALOG" "${LINT_ARGS[@]}"
-hvpatch-tool resolve --catalog "$CATALOG" --kernel "$KVER" --tree "$TREE" --out "$OUT/resolved.json"
+# A patch that does not apply to this kernel (neither forward nor in
+# reverse) needs a backport. It goes into the manifest as not covered, with
+# that reason, instead of failing the whole level: one entry must not hold
+# back every other fix for a new kernel. HVPATCH_STRICT_RESOLVE=1 fails the
+# build instead, as before. Patches that conflict with each other always fail.
+RESOLVE_ARGS=(--allow-conflicts)
+[ "${HVPATCH_STRICT_RESOLVE:-0}" = 1 ] && RESOLVE_ARGS=()
+hvpatch-tool resolve --catalog "$CATALOG" --kernel "$KVER" --tree "$TREE" "${RESOLVE_ARGS[@]}" --out "$OUT/resolved.json"
+python3 -I -c '
+import json, sys
+for n in json.load(open(sys.argv[1])).get("not_covered") or []:
+    if "backport needed" in n.get("reason", ""):
+        print(f"{n[\"id\"]}: {n[\"reason\"]}")
+' "$OUT/resolved.json" | while read -r line; do log "not covered, backport needed: $line"; done
 python3 -I -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["patches"]))' "$OUT/resolved.json" > "$OUT/patches.list"
 mapfile -t PATCHES < <(grep -v '^$' "$OUT/patches.list" || true)
 [ "${#PATCHES[@]}" -gt 0 ] || { log "nothing to livepatch for $KVER"; exit 0; }

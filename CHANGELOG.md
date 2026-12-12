@@ -27,6 +27,12 @@ All notable changes to this project are documented here. The format follows
   for a second CronJob on its own volume. Pull request tests no longer make
   the next main builds cold.
 
+- Builds: a catalog patch that does not apply to a kernel no longer fails
+  the whole level. It is listed as not covered ("backport needed") in the
+  manifest and the build log, and the other fixes ship
+  (`HVPATCH_STRICT_RESOLVE=1` for the old behaviour). With a growing
+  catalog, one entry would otherwise hold back every fix for a new kernel.
+
 ### Security
 
 - serde_json 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650). Exposed was
