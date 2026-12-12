@@ -171,9 +171,19 @@ pub fn lint(l: &Loaded) -> Vec<String> {
             }
         }
     }
+    // Regular files only: a symlink would let a change outside the entry
+    // directory change what the entry ships, unseen by anything that looks
+    // at the entry (CI compares only the directories a pull request changes).
+    let is_link =
+        |p: &std::path::Path| std::fs::symlink_metadata(p).map(|m| m.file_type().is_symlink()).unwrap_or(false);
+    if is_link(&l.dir) || is_link(&l.dir.join("meta.yaml")) {
+        p.push("the entry directory and its meta.yaml must not be symlinks".into());
+    }
     for (k, f) in &e.patches {
         if f.contains('/') || f.contains("..") {
             p.push(format!("patch {k}: file name {f:?} must be a plain file in the entry directory"));
+        } else if is_link(&l.dir.join(f)) {
+            p.push(format!("patch {k}: {f} must be a regular file, not a symlink"));
         } else if !l.dir.join(f).is_file() {
             p.push(format!("patch {k}: {f} does not exist"));
         }
@@ -752,6 +762,32 @@ reviewed_by: ["pending-review"]
         let mut done = e[0].clone();
         done.entry.reviewed_by = vec!["c-sakel".into()];
         assert!(pending_review(&done).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_patches_are_refused() {
+        let t = tempfile::tempdir().unwrap();
+        write(
+            t.path(),
+            "CVE-2026-0013",
+            r#"
+id: CVE-2026-0013
+title: x
+upstream_commits: ["0123456789abcdef"]
+severity: low
+class: needs-manual
+reason: "later"
+patches:
+  default: 0001-fix.patch
+"#,
+        );
+        let d = t.path().join("CVE-2026-0013");
+        std::fs::write(t.path().join("elsewhere.patch"), "x").unwrap();
+        let _ = std::fs::remove_file(d.join("0001-fix.patch"));
+        std::os::unix::fs::symlink("../elsewhere.patch", d.join("0001-fix.patch")).unwrap();
+        let e = load(t.path()).unwrap();
+        assert!(lint(&e[0]).iter().any(|p| p.contains("symlink")), "{:?}", lint(&e[0]));
     }
 
     #[test]
