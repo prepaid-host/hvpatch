@@ -71,6 +71,8 @@ jobs:
         run: bash builder/tests/cve-draft-pr.sh
       - name: builder/pr-approve.py approves and merges only what an approver labelled and the builds passed
         run: bash builder/tests/pr-approve.sh
+      - name: builder/pr-functions.py writes test-build functions back into drafts only
+        run: bash builder/tests/pr-functions.sh
       - name: catalog entries to compare with upstream
         env:
           EVENT: ${{ github.event_name }}

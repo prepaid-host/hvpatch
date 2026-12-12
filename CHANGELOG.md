@@ -38,6 +38,17 @@ All notable changes to this project are documented here. The format follows
   test builds passed, the watcher puts the reviewer into `reviewed_by` and
   merges after CI (`builder/pr-approve.py`).
 
+- CVE watcher: auto-triage. A fix that only changes a few function bodies
+  in `.c` files is proposed as a `livepatchable` entry pending review and
+  opened ready for review; the pull request test builds find its patched
+  functions and write them back into the entry (`builder/pr-functions.py`),
+  then build and compare again. A reviewer only checks and merges. Other
+  drafts say why they need a person.
+- Gate A: a catalog function that does not exist in the kernel being built
+  (another kernel's `.isra.0` clone name) is a warning, so one `functions`
+  list covers every kernel; one that exists and is not patched is still an
+  error.
+
 ### Security
 
 - serde_json 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650). Exposed was

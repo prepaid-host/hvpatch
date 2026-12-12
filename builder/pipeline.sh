@@ -267,6 +267,14 @@ if [ "$STAGE" = publish ] && [ -n "$PR_NUM" ]; then
   log "pull request #$PR_NUM, $KVER: $RESULT"
   "$HERE/github-report.sh" "$PR_NUM" "$PR_SHA" "$KVER" "$RESULT" "$WORK/build/$KVER/out" \
     || log "reporting to the pull request failed"
+  # A draft without (all of) its functions: write what the build found back
+  # to the branch; the new head is built and compared again.
+  TOKEN_FILE=${GITHUB_TOKEN_FILE:-/gh/token}
+  if [ "$RESULT" = passed ] && [ -r "$TOKEN_FILE" ]; then
+    python3 -I "$HERE/pr-functions.py" --out "$WORK/build/$KVER/out" --pr "$PR_NUM" --sha "$PR_SHA" \
+      --kernel "$KVER" --repo "${GITHUB_REPO:?}" --api "${GITHUB_API:-https://api.github.com}" \
+      --token-file "$TOKEN_FILE" || log "writing functions back failed"
+  fi
   exit 0
 fi
 if [ "$STAGE" = publish ] && { [ ! -s "$TRUST/plan" ] || { [ -e "$RUN/none" ] && [ ! -e "$RUN/failed" ]; }; }; then

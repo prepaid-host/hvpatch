@@ -150,7 +150,10 @@ pub fn lint(l: &Loaded) -> Vec<String> {
             if !e.patches.contains_key("default") {
                 p.push("class livepatchable needs patches.default".into());
             }
-            if e.functions.is_empty() {
+            // A draft still pending review may leave the list to the test
+            // build, which reports what the module patches. The placeholder
+            // itself never passes lint on main, so neither does this.
+            if e.functions.is_empty() && pending_review(l).is_none() {
                 p.push("class livepatchable needs the reviewed list of patched functions (`functions`)".into());
             }
             if e.reviewed_by.len() < MIN_REVIEWERS {
@@ -749,6 +752,32 @@ reviewed_by: ["pending-review"]
         let mut done = e[0].clone();
         done.entry.reviewed_by = vec!["c-sakel".into()];
         assert!(pending_review(&done).is_none());
+    }
+
+    #[test]
+    fn a_pending_draft_may_leave_functions_to_the_test_build() {
+        let t = tempfile::tempdir().unwrap();
+        write(
+            t.path(),
+            "CVE-2026-0012",
+            r#"
+id: CVE-2026-0012
+title: x
+upstream_commits: ["0123456789abcdef"]
+severity: high
+class: livepatchable
+patches:
+  default: 0001-fix.patch
+functions: []
+reviewed_by: ["pending-review"]
+"#,
+        );
+        let e = load(t.path()).unwrap();
+        assert!(lint(&e[0]).is_empty(), "{:?}", lint(&e[0]));
+        assert!(pending_review(&e[0]).is_some(), "main still refuses it");
+        let mut reviewed = e[0].clone();
+        reviewed.entry.reviewed_by = vec!["c-sakel".into()];
+        assert!(lint(&reviewed).iter().any(|p| p.contains("functions")), "{:?}", lint(&reviewed));
     }
 
     #[test]

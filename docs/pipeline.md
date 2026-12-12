@@ -179,10 +179,28 @@ ones:
 - a CVE whose branch ever had a pull request is not proposed again: closing
   a draft drops it.
 
-Drafts are `needs-manual` and not built. Someone decides the class, puts in
-the backport the served kernels need and the functions, sets
+Auto-triage: a fix that only changes the bodies of at most 6 functions in
+`.c` files (no header, assembler or build file, no data definition, export,
+parameter, static key, initcall or `__init`/`__exit` code) is opened ready
+for review instead of as a draft, with `class: livepatchable`,
+`reviewed_by: ["pending-review"]` and `functions: []`. The pull request
+test builds (`PR_TESTS=1`, in our cluster the `PR_ONLY` job) build it for
+every served kernel. Gate A compares the module with the catalog; when that
+fails only because a draft's list is empty or incomplete, Gate A runs again
+without the comparison, the build counts as passed, and
+`builder/pr-functions.py` adds the functions the module patches (minus
+those of the other entries) to the draft's `functions` on its branch. The
+new head is built again and compared. A listed function that does not exist
+in a kernel at all (another kernel's `.isra.0` clone) is a warning, so one
+list serves every kernel. The reviewer checks the fix and the list, puts
+in their login for the placeholder and merges.
+
+Other drafts are `needs-manual` and not built; the pull request says why
+auto-triage left them to a person. Someone decides the class, puts in the
+backport the served kernels need and the functions, sets
 `reviewed_by: ["pending-review"]` and marks the pull request ready for
 review; the pipeline then test-builds it (see above) before the review.
+`MAX_OPEN` counts both kinds.
 
 One-click approval (`APPROVERS`, comma-separated GitHub logins): the
 watcher authors its pull requests with the project token, so its owner
