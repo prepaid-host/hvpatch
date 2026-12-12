@@ -184,6 +184,16 @@ the backport the served kernels need and the functions, sets
 `reviewed_by: ["pending-review"]` and marks the pull request ready for
 review; the pipeline then test-builds it (see above) before the review.
 
+One-click approval (`APPROVERS`, comma-separated GitHub logins): the
+watcher authors its pull requests with the project token, so its owner
+cannot use GitHub's "Approve". Instead a reviewer sets the label
+`approved` on a `cve/<id>` pull request. Each watcher run
+(`builder/pr-approve.py`) checks that an approver set it last, that the
+entry is `livepatchable` with functions and still pending review, and that
+every `hvpatch/test-build` status of the head passed; it then replaces the
+placeholder with the approver's login. A later run merges once the label is
+still there and CI passed on that commit. Removing the label stops it.
+
 The watcher needs a token with contents, pull request and issue write
 access (`GITHUB_TOKEN_FILE`); without one it only logs what it would do,
 and without issue access the summary is only written to

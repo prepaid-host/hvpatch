@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""One-click approval for catalog pull requests from the CVE watcher.
+
+usage: pr-approve.py --repo <owner/name> --api <url> --token-file <file>
+                     --approvers <login,...> [--label approved]
+
+A reviewer sets the label (default `approved`) on a cve/<id> pull request.
+The watcher authors these pull requests with the project token, so its
+owner cannot use GitHub's own "Approve". Each run (cve-watch.sh), for every
+open pull request from a cve/<id> branch of the repository itself that has
+the label:
+
+  1. the label must have been set, last, by one of --approvers (the issue
+     events say who); otherwise nothing happens
+  2. catalog/<id>/meta.yaml on the head must be `livepatchable`, have a
+     non-empty `functions` list and reviewed_by ["pending-review"], and
+     every `hvpatch/test-build <kernel>` status of the head must be
+     success (at least one): the reviewer approved what was tested
+  3. then the placeholder is replaced with the approver's login and
+     committed (contents API, with the blob sha); CI runs on that commit
+  4. a later run merges (squash) once the label is still there, the entry
+     names the approver and every check run of the head has passed
+
+Removing the label stops it at any point. Everything from the API is
+checked for its form; nothing here builds or signs anything.
+"""
+
+import argparse
+import base64
+import json
+import re
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+CVE = re.compile(r"^CVE-[0-9]{4}-[0-9]{4,7}$")
+LOGIN = re.compile(r"^[A-Za-z0-9-]{1,39}$")
+
+
+def log(msg):
+    print(f"pr-approve: {msg}", file=sys.stderr, flush=True)
+
+
+class GitHub:
+    def __init__(self, api, repo, token):
+        self.api, self.repo, self.token = api.rstrip("/"), repo, token
+
+    def call(self, method, path, body=None):
+        req = urllib.request.Request(
+            f"{self.api}/repos/{self.repo}/{path}",
+            method=method,
+            data=None if body is None else json.dumps(body).encode(),
+            headers={
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "Authorization": f"Bearer {self.token}",
+                "Content-Type": "application/json",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+
+
+def labeller(events, label):
+    """Login of whoever set `label` last, or None if it was removed since."""
+    who = None
+    for e in events:
+        if not isinstance(e, dict) or (e.get("label") or {}).get("name") != label:
+            continue
+        if e.get("event") == "labeled":
+            who = (e.get("actor") or {}).get("login")
+        elif e.get("event") == "unlabeled":
+            who = None
+    return who
+
+
+def meta_state(text):
+    """(class, functions, reviewed_by) of a meta.yaml with one-line lists."""
+    cls = re.search(r"^class:\s*(\S+)\s*$", text, re.M)
+    fun = re.search(r"^functions:\s*\[(.*)\]\s*$", text, re.M)
+    rev = re.search(r"^reviewed_by:\s*\[(.*)\]\s*$", text, re.M)
+    try:
+        funcs = json.loads("[" + fun.group(1) + "]") if fun else None
+        revs = json.loads("[" + rev.group(1) + "]") if rev else None
+    except ValueError:
+        return None, None, None
+    return (cls.group(1) if cls else None), funcs, revs
+
+
+def tested(statuses):
+    """All hvpatch/test-build statuses (latest per context) succeeded, and
+    there is at least one."""
+    latest = {}
+    for s in statuses:  # newest first
+        if isinstance(s, dict) and str(s.get("context", "")).startswith("hvpatch/test-build "):
+            latest.setdefault(s["context"], s.get("state"))
+    return bool(latest) and all(v == "success" for v in latest.values())
+
+
+def checks_passed(runs):
+    runs = [r for r in runs if isinstance(r, dict)]
+    return bool(runs) and all(r.get("status") == "completed" and r.get("conclusion") in ("success", "skipped", "neutral")
+                              for r in runs)
+
+
+def handle(gh, pr, label, approvers):
+    n = pr["number"]
+    head = pr.get("head") or {}
+    ref, sha = head.get("ref") or "", head.get("sha") or ""
+    if (head.get("repo") or {}).get("full_name") != gh.repo or not ref.startswith("cve/") or not CVE.match(ref[4:]):
+        return
+    if label not in {l.get("name") for l in pr.get("labels") or [] if isinstance(l, dict)}:
+        return
+    who = labeller(gh.call("GET", f"issues/{n}/events?per_page=100"), label)
+    if who not in approvers:
+        log(f"#{n}: label {label!r} not set by an approver ({who}); nothing done")
+        return
+    entry = ref[4:]
+    path = f"catalog/{entry}/meta.yaml"
+    cur = gh.call("GET", f"contents/{path}?ref={urllib.parse.quote(sha)}")
+    text = base64.b64decode(cur["content"]).decode()
+    cls, funcs, revs = meta_state(text)
+    if cls != "livepatchable" or not funcs:
+        log(f"#{n}: {entry} is not livepatchable with functions; left to a person")
+        return
+    if revs == ["pending-review"]:
+        statuses = gh.call("GET", f"commits/{sha}/statuses?per_page=100")
+        if not tested(statuses):
+            log(f"#{n}: test builds of {sha[:12]} not all passed; waiting")
+            return
+        new = re.sub(r'^reviewed_by:\s*\["pending-review"\]\s*$', f'reviewed_by: ["{who}"]', text, count=1, flags=re.M)
+        gh.call("PUT", f"contents/{path}", {
+            "message": f"catalog: {entry} reviewed by {who}",
+            "content": base64.b64encode(new.encode()).decode(),
+            "sha": cur["sha"],
+            "branch": ref,
+        })
+        log(f"#{n}: {entry} marked reviewed by {who}; merged once CI passes")
+        return
+    if revs == [who] or (isinstance(revs, list) and who in revs and "pending-review" not in revs):
+        runs = gh.call("GET", f"commits/{sha}/check-runs?per_page=100").get("check_runs") or []
+        if not checks_passed(runs):
+            log(f"#{n}: CI of {sha[:12]} not passed yet; waiting")
+            return
+        gh.call("PUT", f"pulls/{n}/merge", {
+            "merge_method": "squash",
+            "sha": sha,
+            "commit_title": f"{pr.get('title', '')[:200]} (#{n})",
+            "commit_message": "",
+        })
+        log(f"#{n}: merged")
+        return
+    log(f"#{n}: reviewed_by {revs} does not name {who}; nothing done")
+
+
+def main():
+    a = argparse.ArgumentParser()
+    a.add_argument("--repo", required=True)
+    a.add_argument("--api", required=True)
+    a.add_argument("--token-file", required=True)
+    a.add_argument("--approvers", required=True)
+    a.add_argument("--label", default="approved")
+    o = a.parse_args()
+    approvers = {x for x in o.approvers.split(",") if LOGIN.match(x)}
+    if not approvers or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", o.repo):
+        log("no valid approvers or repository; nothing done")
+        return 0
+    gh = GitHub(o.api, o.repo, open(o.token_file).read().strip())
+    try:
+        prs = gh.call("GET", "pulls?state=open&per_page=100")
+    except (urllib.error.URLError, ValueError) as e:
+        log(f"listing pull requests failed: {e}")
+        return 0
+    for pr in prs if isinstance(prs, list) else []:
+        try:
+            handle(gh, pr, o.label, approvers)
+        except urllib.error.HTTPError as e:
+            log(f"#{pr.get('number')}: GitHub HTTP {e.code}; retried next run")
+        except (urllib.error.URLError, ValueError, KeyError, TypeError) as e:
+            log(f"#{pr.get('number')}: {type(e).__name__}; retried next run")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
