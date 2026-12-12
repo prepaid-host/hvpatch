@@ -69,6 +69,26 @@ jobs:
         run: bash builder/tests/fetch-source-reuse.sh
       - name: builder/cve-draft-pr.py picks drafts and keeps the summary issue
         run: bash builder/tests/cve-draft-pr.sh
+      - name: catalog entries to compare with upstream
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          # Pull requests: only the entries they change (main compared the
+          # rest when they were merged), so that a git.kernel.org outage
+          # does not block pull requests that do not touch the catalog.
+          # Pushes to main: every entry.
+          mkdir -p checked
+          if [ "$EVENT" = pull_request ]; then
+            git fetch -q --depth=1 origin "refs/heads/$BASE"
+            changed=$(git diff --name-only FETCH_HEAD HEAD -- catalog | cut -d/ -f2 | grep '^CVE-' | sort -u || true)
+          else
+            changed=$(find catalog -mindepth 1 -maxdepth 1 -type d -name 'CVE-*' -printf '%f\n' | sort)
+          fi
+          for e in $changed; do
+            if [ -d "catalog/$e" ]; then cp -r "catalog/$e" checked/; fi
+          done
+          echo "compared with upstream: $(echo $changed)"
       - name: fetch the upstream commits named in the catalog
         run: |
           # From git.kernel.org only, which serves nothing but commits
@@ -78,7 +98,7 @@ jobs:
           # now and then, so a commit found in neither tree is tried again
           # twice before the job fails.
           mkdir -p upstream
-          for c in $(sed -n 's/^upstream_commits:.*\[\(.*\)\].*/\1/p' catalog/*/meta.yaml | tr -d '" ' | tr ',' '\n' | sort -u); do
+          for c in $(cat checked/*/meta.yaml 2>/dev/null | sed -n 's/^upstream_commits:.*\[\(.*\)\].*/\1/p' | tr -d '" ' | tr ',' '\n' | sort -u); do
             if ! [[ "$c" =~ ^[0-9a-f]{40}$ ]]; then
               echo "::error::upstream commit $c: the CI comparison needs the full 40-character sha"
               exit 1
@@ -99,7 +119,9 @@ jobs:
             exit 1
           done
       - name: compare catalog patches with upstream (git patch-id)
-        run: cargo run --locked -q -p hvpatch-tool -- lint --catalog catalog --upstream upstream
+        run: |
+          if [ -z "$(ls -A checked)" ]; then echo "no catalog entry changed"; exit 0; fi
+          cargo run --locked -q -p hvpatch-tool -- lint --catalog checked --upstream upstream
 
   shell:
     runs-on: ubuntu-24.04
