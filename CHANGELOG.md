@@ -33,6 +33,11 @@ All notable changes to this project are documented here. The format follows
   (`HVPATCH_STRICT_RESOLVE=1` for the old behaviour). With a growing
   catalog, one entry would otherwise hold back every fix for a new kernel.
 
+- CVE watcher: one-click approval. A reviewer in `APPROVERS` sets the
+  label `approved` on a catalog pull request from the watcher; once its
+  test builds passed, the watcher puts the reviewer into `reviewed_by` and
+  merges after CI (`builder/pr-approve.py`).
+
 ### Security
 
 - serde_json 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650). Exposed was

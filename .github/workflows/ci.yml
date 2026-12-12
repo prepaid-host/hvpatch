@@ -69,6 +69,8 @@ jobs:
         run: bash builder/tests/fetch-source-reuse.sh
       - name: builder/cve-draft-pr.py picks drafts and keeps the summary issue
         run: bash builder/tests/cve-draft-pr.sh
+      - name: builder/pr-approve.py approves and merges only what an approver labelled and the builds passed
+        run: bash builder/tests/pr-approve.sh
       - name: catalog entries to compare with upstream
         env:
           EVENT: ${{ github.event_name }}
