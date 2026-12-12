@@ -74,21 +74,28 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.base_ref }}
         run: |
-          # Pull requests: only the entries they change (main compared the
-          # rest when they were merged), so that a git.kernel.org outage
-          # does not block pull requests that do not touch the catalog.
-          # Pushes to main: every entry.
+          # Pull requests: every catalog directory they change, whatever its
+          # name (main compared the rest when they were merged), so that a
+          # git.kernel.org outage does not block pull requests that do not
+          # touch the catalog. Pushes to main, and pull requests that change
+          # the checking tool or the lockfile: every directory. (A pull
+          # request that changes this workflow could change this rule too;
+          # only review covers that.)
           mkdir -p checked
+          full=1
           if [ "$EVENT" = pull_request ]; then
             git fetch -q --depth=1 origin "refs/heads/$BASE"
-            changed=$(git diff --name-only FETCH_HEAD HEAD -- catalog | cut -d/ -f2 | grep '^CVE-' | sort -u || true)
-          else
-            changed=$(find catalog -mindepth 1 -maxdepth 1 -type d -name 'CVE-*' -printf '%f\n' | sort)
+            if git diff --quiet FETCH_HEAD HEAD -- crates/hvpatch-tool Cargo.lock; then full=0; fi
           fi
-          for e in $changed; do
-            if [ -d "catalog/$e" ]; then cp -r "catalog/$e" checked/; fi
-          done
-          echo "compared with upstream: $(echo $changed)"
+          if [ "$full" = 1 ]; then
+            for d in catalog/*/; do cp -r -- "${d%/}" checked/; done
+          else
+            git diff --name-only -z FETCH_HEAD HEAD -- catalog | while IFS= read -r -d '' p; do
+              e=${p#catalog/}; e=${e%%/*}
+              if [ -d "catalog/$e" ] && [ ! -e "checked/$e" ]; then cp -r -- "catalog/$e" checked/; fi
+            done
+          fi
+          echo "compared with upstream: $(ls checked | tr '\n' ' ')"
       - name: fetch the upstream commits named in the catalog
         run: |
           # From git.kernel.org only, which serves nothing but commits
