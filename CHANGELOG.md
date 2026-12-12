@@ -23,6 +23,9 @@ All notable changes to this project are documented here. The format follows
   24 hours in canary instead of 10 days (`PROMOTE_FAST_HOURS`). A new
   Proxmox kernel no longer leaves stable nodes without their fixes for ten
   days.
+- Pipeline: `PR_ONLY=1` runs a job that test-builds pull requests only,
+  for a second CronJob on its own volume. Pull request tests no longer make
+  the next main builds cold.
 
 ### Security
 
