@@ -393,6 +393,7 @@ case "$STAGE" in
         -subj "/CN=hvpatch pull request test build (untrusted)" \
         -keyout "$K/key.pem" -outform DER -out "$K/cert.der" 2>/dev/null
       export MODULE_KEY=$K/key.pem MODULE_CERT=$K/cert.der
+      export HVPATCH_TEST_BUILD=1
     fi
     run_stage "$HERE/sign-module.sh" "$KVER" "$LEVEL" "$W"
     ;;
