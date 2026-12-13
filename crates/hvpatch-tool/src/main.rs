@@ -151,6 +151,11 @@ enum Cmd {
         builder_image: Option<String>,
         #[arg(long)]
         catalog_commit: Option<String>,
+        /// Do not compare the patched functions with the catalog. Only for
+        /// pull request test builds with draft entries whose functions the
+        /// build is to find (never published, throwaway key).
+        #[arg(long)]
+        no_function_check: bool,
         #[arg(long)]
         out: PathBuf,
     },
@@ -494,6 +499,7 @@ fn run(cli: Cli) -> Result<bool> {
             superseded_by,
             builder_image,
             catalog_commit,
+            no_function_check,
             out,
         } => {
             let r: catalog::Resolved = serde_json::from_slice(&read(&resolved)?).context("parsing resolved catalog")?;
@@ -516,7 +522,7 @@ fn run(cli: Cli) -> Result<bool> {
             let diff = gate::read_function_list(&functions)?;
             let reviewed: Vec<String> = fixes.iter().flat_map(|f| f.functions.iter().cloned()).collect();
             let errs = gate::compare_function_sets(&diff, &reviewed);
-            if !errs.is_empty() {
+            if !errs.is_empty() && !no_function_check {
                 bail!("module and catalog disagree:\n  {}", errs.join("\n  "));
             }
             let built = Timestamp::now();
