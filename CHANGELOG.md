@@ -80,6 +80,11 @@ All notable changes to this project are documented here. The format follows
   which ran Gate A again with the catalog comparison. The sign stage of a
   test build now skips that comparison too when the build found draft
   functions; main builds always compare.
+- Pull request test builds: a draft whose fix is inlined into functions
+  another catalog entry already lists passed Gate A but got no functions,
+  so the one-click approval could never take it. Its functions are now
+  proposed from what its patch changes (the functions its hunks name, or
+  those of the object a changed .c file builds).
 
 ### Security
 

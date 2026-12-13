@@ -34,6 +34,25 @@ RESOLVED = json.dumps({"fixes": [
 expect("own functions: minus those of other fixes",
        d.entry_functions("vmlinux:old_fix\nvmlinux:new_fix\nesp4:g.isra.0\n", RESOLVED, "CVE-2026-90009"),
        ["esp4:g.isra.0", "vmlinux:new_fix"])
+SHARED = json.dumps({"fixes": [
+    {"id": "CVE-2026-10001", "functions": ["vringh:vringh_getdesc_kern", "vringh:vringh_getdesc_user", "vmlinux:other"]},
+    {"id": "CVE-2026-90009", "functions": []},
+]})
+PATCH = ("--- a/drivers/vhost/vringh.c\n+++ b/drivers/vhost/vringh.c\n"
+         "@@ -197,8 +197,9 @@ static int move_to_indirect(const struct vringh *vrh,\n")
+FOUND = "vringh:vringh_getdesc_kern\nvringh:vringh_getdesc_user\nvmlinux:other\n"
+expect("inlined into another fix's functions: none of its own without the patch",
+       d.entry_functions(FOUND, SHARED, "CVE-2026-90009"), [])
+expect("inlined: the functions of the object its .c file builds",
+       d.entry_functions(FOUND, SHARED, "CVE-2026-90009", PATCH),
+       ["vringh:vringh_getdesc_kern", "vringh:vringh_getdesc_user"])
+expect("inlined: a function its hunk header names, also as a clone",
+       d.entry_functions("vmlinux:move_to_indirect.isra.0\nvmlinux:other\n",
+                         json.dumps({"fixes": [{"id": "CVE-2026-10001", "functions": ["vmlinux:move_to_indirect.isra.0", "vmlinux:other"]}]}),
+                         "CVE-2026-90009", PATCH.replace("vringh.c", "x.c")),
+       ["vmlinux:move_to_indirect.isra.0"])
+expect("own functions win over the patch scope",
+       d.entry_functions("vringh:vringh_getdesc_kern\nvmlinux:new\n", SHARED, "CVE-2026-90009", PATCH), ["vmlinux:new"])
 expect("malformed line: nothing", d.entry_functions("vmlinux:ok\nrm -rf /\n", RESOLVED, "CVE-2026-90009"), None)
 expect("too many: nothing", d.entry_functions("".join(f"vmlinux:f{i}\n" for i in range(100)), RESOLVED, "CVE-2026-90009"), None)
 
@@ -54,6 +73,7 @@ class API(BaseHTTPRequestHandler):
     head = "a" * 40
     files = ["catalog/CVE-2026-90009/meta.yaml", "catalog/CVE-2026-90009/0001-fix.patch"]
     puts = []
+    patch = ""
 
     def log_message(self, *a):
         pass
@@ -71,6 +91,8 @@ class API(BaseHTTPRequestHandler):
             self.reply({"head": {"sha": API.head, "ref": "cve/CVE-2026-90009", "repo": {"full_name": "o/r"}}})
         elif self.path.startswith("/repos/o/r/pulls/7/files"):
             self.reply([{"filename": f} for f in API.files])
+        elif self.path.startswith("/repos/o/r/contents/catalog/CVE-2026-90009/0001-fix.patch"):
+            self.reply({"sha": "blob2", "content": base64.b64encode(API.patch.encode()).decode()})
         elif self.path.startswith("/repos/o/r/contents/catalog/CVE-2026-90009/meta.yaml"):
             self.reply({"sha": "blob1", "content": base64.b64encode(API.meta.encode()).decode()})
         else:
@@ -118,6 +140,16 @@ os.remove(os.path.join(out, "functions-discovered"))
 os.symlink("/etc/hostname", os.path.join(out, "functions-discovered"))
 log = run()
 expect("marker is a symlink: ignored", (len(API.puts), "no discovered" in log), (1, True))
+# A draft whose fix is inlined into another fix's functions: its patch
+# points to them.
+API.meta, API.patch, API.head = DRAFT, PATCH, "a" * 40
+os.remove(os.path.join(out, "functions-discovered"))
+open(os.path.join(out, "functions-discovered"), "w").write("CVE-2026-90009\n")
+open(os.path.join(out, "functions.txt"), "w").write(FOUND)
+open(os.path.join(out, "resolved.json"), "w").write(SHARED)
+log = run()
+expect("inlined fix: functions from its patch written",
+       (len(API.puts), 'functions: ["vringh:vringh_getdesc_kern", "vringh:vringh_getdesc_user"]' in API.meta), (2, True))
 srv.shutdown()
 sys.exit(1 if fails else 0)
 EOF

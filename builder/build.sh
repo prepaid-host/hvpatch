@@ -153,15 +153,19 @@ gate_a() {
 # runs again without the comparison; if everything else passes, the build
 # counts as passed and functions.txt goes back to the pull request as the
 # proposal (pr-functions.py). Main builds always compare.
+# pending_entries [empty]: the draft entries of the build (with "empty",
+# only those that list no functions yet).
 pending_entries() {
   python3 -I -c '
 import json, os, re, sys
-cat = sys.argv[2]
+cat, only_empty = sys.argv[2], sys.argv[3] == "empty"
 for f in json.load(open(sys.argv[1]))["fixes"]:
     m = os.path.join(cat, f["id"], "meta.yaml")
+    if only_empty and f.get("functions"):
+        continue
     if os.path.isfile(m) and re.search(r"^reviewed_by:.*\bpending-review\b", open(m).read(), re.M):
         print(f["id"])
-' "$OUT/resolved.json" "$CATALOG"
+' "$OUT/resolved.json" "$CATALOG" "${1:-all}"
 }
 if ! gate_a --resolved "$OUT/resolved.json" > "$OUT/gate-a.txt"; then
   cat "$OUT/gate-a.txt"
@@ -172,6 +176,15 @@ if ! gate_a --resolved "$OUT/resolved.json" > "$OUT/gate-a.txt"; then
   printf '%s\n' $DRAFTS > "$OUT/functions-discovered"
 else
   cat "$OUT/gate-a.txt"
+  # A draft without functions can still pass: when what it patches is
+  # inlined into functions another fix already lists. Its functions go
+  # back as a proposal too (pr-functions.py attributes them by the files
+  # and functions its patch changes).
+  DRAFTS=$( [ "${HVPATCH_ALLOW_PENDING_REVIEW:-0}" = 1 ] && pending_entries empty || true )
+  if [ -n "$DRAFTS" ]; then
+    log "draft entries without functions: $(echo $DRAFTS)"
+    printf '%s\n' $DRAFTS > "$OUT/functions-discovered"
+  fi
 fi
 
 # GPL-2.0 §3: the module is a derived work of the kernel. Ship its complete

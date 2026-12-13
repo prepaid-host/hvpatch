@@ -5,7 +5,8 @@ usage: pr-functions.py --out <dir> --pr <n> --sha <head> --kernel <kver>
                        --repo <owner/name> --api <url> --token-file <file>
 
 Called by the publish stage of a pull request test build that passed after
-build.sh fell back to Gate A without the catalog comparison (the build left
+build.sh fell back to Gate A without the catalog comparison, or with a
+draft that lists no functions yet (the build left
 <out>/functions-discovered). Everything in <out> was written by the build
 container and is untrusted: only regular files, size-capped, strictly
 matched lines are used, and only for one entry that is still a draft.
@@ -15,7 +16,10 @@ repository itself whose head is still <sha>, changing exactly one catalog
 entry whose reviewed_by is still ["pending-review"]:
   - take the module's patched functions (functions.txt), minus those that
     other fixes of the module list (resolved.json): that is what this entry
-    patches
+    patches. If nothing is left (what it changes is inlined into functions
+    another fix lists), take the module's functions that the entry's patch
+    names (hunk headers) or that live in an object named like a .c file it
+    changes (drivers/vhost/vringh.c -> vringh:...)
   - add them to the entry's `functions` (never remove any: the list covers
     every kernel, and a clone name of another kernel stays), and commit
     that to the branch with the contents API (with the file's blob sha, so
@@ -58,8 +62,18 @@ def read_out(out, name):
         return f.read(MAX_BYTES).decode("utf-8", "replace")
 
 
-def entry_functions(functions_txt, resolved_txt, entry):
-    """Functions of the module that no other fix lists."""
+def patch_scope(patch_text):
+    """(objects, names): basenames of the .c files a patch changes, and the
+    functions its hunk headers name."""
+    objects = {os.path.basename(m)[:-2].replace("-", "_")
+               for m in re.findall(r"^\+\+\+ b/(\S+\.c)$", patch_text, re.M)}
+    names = set(re.findall(r"^@@ [^@]* @@[^(\n]*?\b([A-Za-z_][A-Za-z0-9_]*)\s*\(", patch_text, re.M))
+    return objects, names
+
+
+def entry_functions(functions_txt, resolved_txt, entry, patch_text=""):
+    """Functions of the module that no other fix lists; if there are none,
+    those the entry's patch points to (patch_scope)."""
     found = [l.strip() for l in functions_txt.splitlines() if l.strip()]
     if not found or len(found) > MAX_FUNCS or not all(FUNC.match(f) for f in found):
         return None
@@ -71,7 +85,14 @@ def entry_functions(functions_txt, resolved_txt, entry):
     for f in fixes:
         if isinstance(f, dict) and f.get("id") != entry:
             others.update(str(x).split(",")[0] for x in f.get("functions") or [])
-    return sorted({f for f in found if f.split(",")[0] not in others})
+    own = sorted({f for f in found if f.split(",")[0] not in others})
+    if own or not patch_text:
+        return own
+    objects, names = patch_scope(patch_text)
+    def points(f):
+        obj, fn = f.split(",")[0].split(":", 1)
+        return obj in objects or fn.split(".")[0] in names
+    return sorted({f for f in found if points(f)})
 
 
 def merged_meta(text, new):
@@ -145,7 +166,12 @@ def main():
         if entries != {ref[4:]}:
             log(f"#{o.pr} changes {sorted(entries)}, not exactly {ref[4:]}; nothing written"); return 0
         entry = ref[4:]
-        new = entry_functions(funcs_txt, resolved_txt, entry)
+        patch_text = ""
+        for f in sorted(f["filename"] for f in files if isinstance(f, dict)
+                        and re.fullmatch(rf"catalog/{re.escape(entry)}/[A-Za-z0-9._-]+\.patch", str(f.get("filename", "")))):
+            c = gh.call("GET", f"contents/{urllib.parse.quote(f)}?ref={urllib.parse.quote(o.sha)}")
+            patch_text += base64.b64decode(c.get("content") or "").decode("utf-8", "replace")[:MAX_BYTES]
+        new = entry_functions(funcs_txt, resolved_txt, entry, patch_text)
         if not new:
             log(f"{entry}: no usable functions of its own in the build output; nothing written"); return 0
         path = f"catalog/{entry}/meta.yaml"
