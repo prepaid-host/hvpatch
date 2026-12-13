@@ -101,7 +101,10 @@ comes first. The stages differ in three places:
   (`builder/github-report.sh`): a commit status `hvpatch/test-build <kernel>`
   and, unless nothing in the catalog applies to the kernel, a comment with
   Gate A, the patched functions and the QEMU result, or the end of the log
-  of the failed stage.
+  of the failed stage. When the build is green but does not contain the
+  catalog entries the pull request changes (the fix is already in that
+  kernel, or the patch needs a backport), the status and the comment say
+  so instead of a plain "passed".
 
 The build container of a pull request build can write all of `build/`
 (trees, objects, cached original builds and source tarballs of every
