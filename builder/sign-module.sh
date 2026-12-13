@@ -42,10 +42,11 @@ log "gate A (again, outside the build container)"
 # differ from the module's (functions-discovered), Gate A ran without the
 # catalog comparison there, and does here too. Everything else is checked
 # as always; main builds always compare.
-COMPARE=(--resolved "$OUT/resolved.json")
+# The manifest step compares the same way.
+COMPARE=(--resolved "$OUT/resolved.json"); NO_FUNCTION_CHECK=()
 if [ "${HVPATCH_TEST_BUILD:-0}" = 1 ] && [ -f "$OUT/functions-discovered" ] && [ ! -L "$OUT/functions-discovered" ]; then
-  log "draft entries in a test build: Gate A without the catalog comparison"
-  COMPARE=()
+  log "draft entries in a test build: Gate A and the manifest without the catalog comparison"
+  COMPARE=(); NO_FUNCTION_CHECK=(--no-function-check)
 fi
 hvpatch-tool gate-a --module "$KO" --kernel "$KVER" --expected-name "$NAME" \
   --system-map "$SHIPPED/System.map" --symvers "$SHIPPED/Module.symvers" \
@@ -75,5 +76,6 @@ hvpatch-tool manifest --resolved "$OUT/resolved.json" --module "$KO" \
   --build-id "$BUILD_ID" --functions "$OUT/functions.txt" \
   --builder-image "$BUILDER_IMAGE" \
   --catalog-commit "$CAT_COMMIT" \
+  ${NO_FUNCTION_CHECK[@]+"${NO_FUNCTION_CHECK[@]}"} \
   --out "$OUT/manifest.json"
 log "done: $KO and $OUT/manifest.json (next: qemu-test.sh $KVER $WORK)"
