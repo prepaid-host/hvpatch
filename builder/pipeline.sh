@@ -354,7 +354,11 @@ case "$STAGE" in
   build)
     mkdir -p "$W/src" "$W/out" "$W/cache"
     # A pull request may still carry the review placeholder (see lint).
-    if [ -n "$PR_NUM" ]; then export HVPATCH_ALLOW_PENDING_REVIEW=1; fi
+    if [ -n "$PR_NUM" ]; then
+      export HVPATCH_ALLOW_PENDING_REVIEW=1
+      HVPATCH_PR_ENTRIES=$(tr '\n' ' ' < "$TRUST/pr-entries" 2>/dev/null || true)
+      export HVPATCH_PR_ENTRIES
+    fi
     # build.sh exits 0 without a module when nothing applies to this kernel.
     ( cd "$SRC" && CATALOG="$SRC/catalog" AUTO_LOCK=1 "$HERE/build.sh" "$KVER" "$LEVEL" "$W" ) \
       || { echo build > "$RUN/failed"; log "build failed for $KVER level $LEVEL"; exit 0; }
