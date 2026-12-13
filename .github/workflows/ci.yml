@@ -77,6 +77,8 @@ jobs:
         run: bash builder/tests/pr-functions.sh
       - name: builder/github-report.sh says when a green test build lacks the pull request's own entry
         run: bash builder/tests/github-report.sh
+      - name: builder/pr-entries-skipped.py skips a test build only when the kernel leaves out every entry of the pull request
+        run: bash builder/tests/pr-entries-skipped.sh
       - name: catalog entries to compare with upstream
         env:
           EVENT: ${{ github.event_name }}

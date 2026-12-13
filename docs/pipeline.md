@@ -104,7 +104,9 @@ comes first. The stages differ in three places:
   of the failed stage. When the build is green but does not contain the
   catalog entries the pull request changes (the fix is already in that
   kernel, or the patch needs a backport), the status and the comment say
-  so instead of a plain "passed".
+  so instead of a plain "passed". If the kernel leaves out every entry of
+  the pull request, build.sh stops after resolve
+  (`builder/pr-entries-skipped.py`): the build would only repeat main's.
 
 The build container of a pull request build can write all of `build/`
 (trees, objects, cached original builds and source tarballs of every

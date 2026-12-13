@@ -78,6 +78,14 @@ for n in json.load(open(sys.argv[1])).get("not_covered") or []:
 python3 -I -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["patches"]))' "$OUT/resolved.json" > "$OUT/patches.list"
 mapfile -t PATCHES < <(grep -v '^$' "$OUT/patches.list" || true)
 [ "${#PATCHES[@]}" -gt 0 ] || { log "nothing to livepatch for $KVER"; exit 0; }
+# Pull request test build (HVPATCH_PR_ENTRIES: the catalog entries it
+# changes): if this kernel skips every one of them (already contains the
+# fix, or the patch needs a backport), the build would only repeat main's.
+# No module; the report names the entries and the reason.
+if [ -n "${HVPATCH_PR_ENTRIES:-}" ] && python3 -I "$HERE/pr-entries-skipped.py" "$OUT/resolved.json" "$HVPATCH_PR_ENTRIES"; then
+  log "pull request entries not in this kernel's build ($HVPATCH_PR_ENTRIES): nothing to test"
+  exit 0
+fi
 
 CAT_COMMIT=$(git -C "$CATALOG" rev-parse HEAD 2>/dev/null || echo unknown)
 if [ "$CAT_COMMIT" != unknown ] && ! git -C "$CATALOG" diff --quiet HEAD -- . 2>/dev/null; then

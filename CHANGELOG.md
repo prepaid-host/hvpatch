@@ -66,6 +66,10 @@ All notable changes to this project are documented here. The format follows
   request's own catalog entry (already in that kernel, or the patch needs
   a backport) said "passed" like one that built and tested it. The status
   and the comment now name the entry and the reason.
+- Pull request test builds: a kernel that leaves out every entry of the
+  pull request (it already contains the fix, or the patch needs a
+  backport) is no longer built, which took up to two hours per kernel and
+  only repeated main's build; the report names the entries and the reason.
 
 ### Security
 
