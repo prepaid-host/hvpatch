@@ -73,7 +73,7 @@ python3 -I -c '
 import json, sys
 for n in json.load(open(sys.argv[1])).get("not_covered") or []:
     if "backport needed" in n.get("reason", ""):
-        print(f"{n[\"id\"]}: {n[\"reason\"]}")
+        print(n["id"] + ": " + n["reason"])
 ' "$OUT/resolved.json" | while read -r line; do log "not covered, backport needed: $line"; done
 python3 -I -c 'import json,sys; print("\n".join(json.load(open(sys.argv[1]))["patches"]))' "$OUT/resolved.json" > "$OUT/patches.list"
 mapfile -t PATCHES < <(grep -v '^$' "$OUT/patches.list" || true)

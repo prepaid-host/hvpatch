@@ -55,6 +55,14 @@ All notable changes to this project are documented here. The format follows
   default stays the mainline commit. It is based on that series and
   applies to its kernels more often.
 
+### Fixed
+
+- Builder: every build since the change above (a patch that needs a
+  backport) stopped right after the catalog was resolved, on main and in
+  pull request test builds: an inline Python program in `build.sh` had a
+  syntax error. CI now compiles every inline Python program in
+  `builder/*.sh`.
+
 ### Security
 
 - serde_json 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650). Exposed was
