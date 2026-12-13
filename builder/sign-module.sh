@@ -18,6 +18,7 @@
 # Environment:
 #   MODULE_KEY, MODULE_CERT   module signing key and certificate
 #   BUILDER_IMAGE             builder image id, recorded in the manifest
+#   HVPATCH_TEST_BUILD        1 in pull request test builds (see Gate A)
 source "$(dirname "$0")/lib.sh"
 KVER=${1:?kver}; LEVEL=${2:?level}; WORK=${3:?workdir}
 require hvpatch-tool kernel-sign-file openssl
@@ -36,10 +37,20 @@ BUILD_ID=$(head -c 100 "$SHIPPED/build-id")
 rm -f "$OUT/manifest.json" "$OUT/qemu.ok"
 
 log "gate A (again, outside the build container)"
+# Pull request test builds only (HVPATCH_TEST_BUILD=1: a throwaway key,
+# nothing is published): where build.sh found a draft entry whose functions
+# differ from the module's (functions-discovered), Gate A ran without the
+# catalog comparison there, and does here too. Everything else is checked
+# as always; main builds always compare.
+COMPARE=(--resolved "$OUT/resolved.json")
+if [ "${HVPATCH_TEST_BUILD:-0}" = 1 ] && [ -f "$OUT/functions-discovered" ] && [ ! -L "$OUT/functions-discovered" ]; then
+  log "draft entries in a test build: Gate A without the catalog comparison"
+  COMPARE=()
+fi
 hvpatch-tool gate-a --module "$KO" --kernel "$KVER" --expected-name "$NAME" \
   --system-map "$SHIPPED/System.map" --symvers "$SHIPPED/Module.symvers" \
   --modules-dir "$SHIPPED/modules" \
-  --functions "$OUT/functions.txt" --resolved "$OUT/resolved.json" >/dev/null
+  --functions "$OUT/functions.txt" ${COMPARE[@]+"${COMPARE[@]}"} >/dev/null
 if tail -c 28 "$KO" | grep -q 'Module signature appended'; then
   die "$KO is already signed; run build.sh again for a fresh module"
 fi

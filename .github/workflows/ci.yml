@@ -79,6 +79,8 @@ jobs:
         run: bash builder/tests/github-report.sh
       - name: builder/pr-entries-skipped.py skips a test build only when the kernel leaves out every entry of the pull request
         run: bash builder/tests/pr-entries-skipped.sh
+      - name: builder/sign-module.sh compares Gate A with the catalog except for draft functions in test builds
+        run: bash builder/tests/sign-gate-a.sh
       - name: catalog entries to compare with upstream
         env:
           EVENT: ${{ github.event_name }}

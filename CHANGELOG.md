@@ -75,6 +75,11 @@ All notable changes to this project are documented here. The format follows
   pull request (it already contains the fix, or the patch needs a
   backport) is no longer built, which took up to two hours per kernel and
   only repeated main's build; the report names the entries and the reason.
+- Pull request test builds: a draft whose functions the build had to find
+  passed Gate A in the build stage and then failed it in the sign stage,
+  which ran Gate A again with the catalog comparison. The sign stage of a
+  test build now skips that comparison too when the build found draft
+  functions; main builds always compare.
 
 ### Security
 
