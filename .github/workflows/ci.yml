@@ -75,6 +75,8 @@ jobs:
         run: bash builder/tests/pr-approve.sh
       - name: builder/pr-functions.py writes test-build functions back into drafts only
         run: bash builder/tests/pr-functions.sh
+      - name: builder/github-report.sh says when a green test build lacks the pull request's own entry
+        run: bash builder/tests/github-report.sh
       - name: catalog entries to compare with upstream
         env:
           EVENT: ${{ github.event_name }}

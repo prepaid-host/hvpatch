@@ -62,6 +62,10 @@ All notable changes to this project are documented here. The format follows
   pull request test builds: an inline Python program in `build.sh` had a
   syntax error. CI now compiles every inline Python program in
   `builder/*.sh`.
+- Pull request test builds: a green build that does not contain the pull
+  request's own catalog entry (already in that kernel, or the patch needs
+  a backport) said "passed" like one that built and tested it. The status
+  and the comment now name the entry and the reason.
 
 ### Security
 

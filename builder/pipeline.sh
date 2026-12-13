@@ -131,7 +131,7 @@ release_on_error() {
 
 if [ "$STAGE" = prepare ]; then
   mkdir -p "$RUN" "$STATE"
-  rm -f "$TRUST/plan" "$TRUST/pr"
+  rm -f "$TRUST/plan" "$TRUST/pr" "$TRUST/pr-entries"
   mkdir -p "$(dirname "$LOCK")"
   NOW=$(date +%s)
   if ! mkdir "$LOCK" 2>/dev/null; then
@@ -186,6 +186,10 @@ if [ "$STAGE" = prepare ]; then
       CATALOG="$SRC/catalog" STATE="$PRSTATE" "$HERE/plan.sh" "$PUB" > "$TRUST/plan"
       if [ -s "$TRUST/plan" ]; then
         echo "$N $SHA" > "$TRUST/pr"
+        # The catalog entries the pull request changes, for the report: a
+        # test build that passed without them proves nothing about them.
+        git -C "$SRC" diff --name-only "$MAIN...$SHA" -- catalog \
+          | awk -F/ 'NF >= 3 { print $2 }' | sort -u > "$TRUST/pr-entries"
         echo "$SHA" > "$TRUST/commit"
         # Before anything of the pull request runs: main must not reuse
         # anything its build container can write.
@@ -265,6 +269,7 @@ if [ "$STAGE" = publish ] && [ -n "$PR_NUM" ]; then
   mkdir -p "$STATE/pr"
   case $RESULT in failed:*) touch "$STATE/pr/$KVER@$PR_SHA.failed" ;; *) touch "$STATE/pr/$KVER@$PR_SHA.none" ;; esac
   log "pull request #$PR_NUM, $KVER: $RESULT"
+  PR_ENTRIES=$(tr '\n' ' ' < "$TRUST/pr-entries" 2>/dev/null || true) \
   "$HERE/github-report.sh" "$PR_NUM" "$PR_SHA" "$KVER" "$RESULT" "$WORK/build/$KVER/out" \
     || log "reporting to the pull request failed"
   # A draft without (all of) its functions: write what the build found back
