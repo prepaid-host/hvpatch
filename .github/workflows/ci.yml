@@ -61,6 +61,8 @@ jobs:
           PATH="$PWD/target/debug:$PATH" bash builder/tests/rings-revocations.sh
       - name: builder/rings.sh fast track for fixes already in stable (scenarios)
         run: PATH="$PWD/target/debug:$PATH" bash builder/tests/rings-fast-track.sh
+      - name: inline Python programs in builder/*.sh compile
+        run: bash builder/tests/inline-python.sh
       - name: builder/not-built.py on a fake kernel tree
         run: bash builder/tests/not-built.sh
       - name: builder/reverse-check.py on a tiny git tree
