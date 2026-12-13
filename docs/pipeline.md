@@ -213,9 +213,16 @@ cannot use GitHub's "Approve". Instead a reviewer sets the label
 `approved` on a `cve/<id>` pull request. Each watcher run
 (`builder/pr-approve.py`) checks that an approver set it last, that the
 entry is `livepatchable` with functions and still pending review, and that
-every `hvpatch/test-build` status of the head passed; it then replaces the
-placeholder with the approver's login. A later run merges once the label is
-still there and CI passed on that commit. Removing the label stops it.
+every `hvpatch/test-build` status of the head passed, at least one with
+the entry in the build; it then replaces the placeholder with the
+approver's login. A later run merges once the label is still there and CI
+passed on that commit. Removing the label stops it.
+
+A `cve/<id>` pull request whose newest test build for every served kernel
+says the kernel already contains the fix (`<id> not built: ... already
+contained`) is closed by the next watcher run, with a comment, and its
+branch deleted: no served kernel needs that livepatch. This frees a place
+under `MAX_OPEN`.
 
 Where the stable maintainers backported the fix to the series of a served
 kernel (the `stable_fix` that `cve-scan --json` reports from `vulns.git`),

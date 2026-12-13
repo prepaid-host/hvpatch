@@ -30,12 +30,37 @@ def expect(name, got, want):
 ev = lambda e, who, t="2026-12-12T12:00:00Z": {"event": e, "actor": {"login": who}, "label": {"name": "approved"}, "created_at": t}
 expect("labeller: last setter", d.labeller([ev("labeled", "x"), ev("labeled", "c-sakel")], "approved")[0], "c-sakel")
 expect("labeller: removed since", d.labeller([ev("labeled", "c-sakel"), ev("unlabeled", "c-sakel")], "approved"), (None, None))
-st = lambda c, s: {"context": c, "state": s}
+st = lambda c, s, desc=None: {"context": c, "state": s,
+                               "description": desc or ("passed: 1 functions, Gate A and QEMU ok" if s == "success" else "failed")}
+NB = "CVE-2026-1234 not built: patch applies in reverse: already contained in this kernel"
 expect("tested: newest per kernel counts",
        d.tested([st("hvpatch/test-build 7.3.7-1-pve", "success"), st("hvpatch/test-build 7.3.7-1-pve", "failure")]), True)
 expect("tested: one kernel failed",
        d.tested([st("hvpatch/test-build 7.3.7-1-pve", "success"), st("hvpatch/test-build 7.0.14-33-pve", "failure")]), False)
 expect("tested: no test build at all", d.tested([st("ci", "success")]), False)
+expect("tested: green, but the entry was never built",
+       d.tested([st("hvpatch/test-build 7.3.7-1-pve", "success", NB)]), False)
+expect("tested: one kernel built it, one already contains it",
+       d.tested([st("hvpatch/test-build 7.3.7-1-pve", "success", NB), st("hvpatch/test-build 7.0.14-33-pve", "success")]), True)
+K2 = ["7.0.14-33-pve", "7.3.7-1-pve"]
+expect("contained: every served kernel",
+       d.contained([st("hvpatch/test-build 7.0.14-33-pve", "success", NB), st("hvpatch/test-build 7.3.7-1-pve", "success", NB)],
+                   "CVE-2026-1234", K2), True)
+expect("contained: one served kernel not tested yet",
+       d.contained([st("hvpatch/test-build 7.0.14-33-pve", "success", NB)], "CVE-2026-1234", K2), False)
+expect("contained: one kernel built it",
+       d.contained([st("hvpatch/test-build 7.0.14-33-pve", "success", NB), st("hvpatch/test-build 7.3.7-1-pve", "success")],
+                   "CVE-2026-1234", K2), False)
+expect("contained: backport needed is not contained",
+       d.contained([st(f"hvpatch/test-build {k}", "success", "CVE-2026-1234 not built: not covered: backport needed") for k in K2],
+                   "CVE-2026-1234", K2), False)
+expect("contained: another entry's note",
+       d.contained([st(f"hvpatch/test-build {k}", "success", NB.replace("1234", "9999")) for k in K2],
+                   "CVE-2026-1234", K2), False)
+expect("contained: newest status counts",
+       d.contained([st("hvpatch/test-build 7.0.14-33-pve", "success"), st("hvpatch/test-build 7.0.14-33-pve", "success", NB),
+                    st("hvpatch/test-build 7.3.7-1-pve", "success", NB)], "CVE-2026-1234", K2), False)
+expect("contained: no served kernels", d.contained([], "CVE-2026-1234", []), False)
 
 META = 'id: CVE-2026-1234\nclass: livepatchable\nfunctions: ["vmlinux:f"]\nreviewed_by: ["pending-review"]\n'
 
@@ -46,7 +71,7 @@ class API(BaseHTTPRequestHandler):
     events = [ev("labeled", "c-sakel")]
     statuses = [st("hvpatch/test-build 7.3.7-1-pve", "success")]
     runs = [{"status": "completed", "conclusion": "success"}]
-    puts, merges = [], []
+    puts, merges, posts, patches, deletes = [], [], [], [], []
     approval_msg = "catalog: CVE-2026-1234 reviewed by c-sakel"
     pushed = "2026-12-12T10:00:00Z"
 
@@ -91,6 +116,18 @@ class API(BaseHTTPRequestHandler):
         else:
             self.reply({})
 
+    def do_POST(self):
+        API.posts.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+        self.reply({})
+
+    def do_PATCH(self):
+        API.patches.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+        self.reply({})
+
+    def do_DELETE(self):
+        API.deletes.append(self.path)
+        self.reply({})
+
     def do_PUT(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.path.endswith("/merge"):
@@ -107,9 +144,10 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 open(os.path.join(T, "token"), "w").write("x\n")
 
 
-def run():
+def run(*extra):
     sys.argv = ["pr-approve.py", "--repo", "o/r", "--api", f"http://127.0.0.1:{srv.server_port}",
-                "--token-file", os.path.join(T, "token"), "--approvers", "c-sakel", "--state", os.path.join(T, "state.json")]
+                "--token-file", os.path.join(T, "token"), "--approvers", "c-sakel", "--state", os.path.join(T, "state.json"),
+                *extra]
     err = io.StringIO()
     with redirect_stderr(err):
         d.main()
@@ -149,6 +187,25 @@ API.meta = META.replace('["vmlinux:f"]', "[]")
 API.puts.clear()
 log = run()
 expect("no functions: left to a person", (len(API.puts), "left to a person" in log), (0, True))
+# Closing: every served kernel already contains the fix.
+API.meta, API.sha = META, "a" * 40
+API.events = [ev("labeled", "mallory")]
+API.statuses = [st("hvpatch/test-build 7.0.14-33-pve", "success", NB)]
+log = run("--kernels", "7.0.14-33-pve,7.3.7-1-pve")
+expect("one served kernel untested: stays open", (len(API.patches), len(API.posts)), (0, 0))
+API.statuses.append(st("hvpatch/test-build 7.3.7-1-pve", "success", NB))
+log = run("--kernels", "7.0.14-33-pve,7.3.7-1-pve,bogus")
+expect("contained everywhere: commented, closed, branch deleted",
+       (len(API.posts), API.patches[-1:], API.deletes[-1:]),
+       (1, [("/repos/o/r/pulls/5", {"state": "closed"})], ["/repos/o/r/git/refs/heads/cve/CVE-2026-1234"]))
+expect("contained everywhere: not approved as well", len(API.puts), 0)
+API.patches.clear()
+sys.argv = ["pr-approve.py", "--repo", "o/r", "--api", f"http://127.0.0.1:{srv.server_port}",
+            "--token-file", os.path.join(T, "token"), "--state", os.path.join(T, "state.json")]
+err = io.StringIO()
+with redirect_stderr(err):
+    d.main()
+expect("no approvers and no kernels: nothing", (len(API.patches), "nothing done" in err.getvalue()), (0, True))
 srv.shutdown()
 sys.exit(1 if fails else 0)
 EOF

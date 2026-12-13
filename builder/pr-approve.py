@@ -2,7 +2,8 @@
 """One-click approval for catalog pull requests from the CVE watcher.
 
 usage: pr-approve.py --repo <owner/name> --api <url> --token-file <file>
-                     --approvers <login,...> --state <file> [--label approved]
+                     --state <file> [--approvers <login,...>] [--label approved]
+                     [--kernels <kver,...>]
 
 A reviewer sets the label (default `approved`) on a cve/<id> pull request.
 The watcher authors these pull requests with the project token, so its
@@ -18,7 +19,8 @@ the label:
   2. catalog/<id>/meta.yaml on the head must be `livepatchable`, have a
      non-empty `functions` list and reviewed_by ["pending-review"], and
      every `hvpatch/test-build <kernel>` status of the head must be
-     success (at least one): the reviewer approved what was tested
+     success, at least one of them a build that contained the entry
+     ("passed: ..."): the reviewer approved what was tested
   3. then the approved head is recorded in --state, and the placeholder is
      replaced with the approver's login and committed (contents API, with
      the blob sha); CI runs on that commit
@@ -28,6 +30,12 @@ the label:
      the label still set by that approver; and every check run of the head
      has passed. A push after the approval makes the head something
      else, and nothing is merged until it is approved again.
+
+With --kernels (the served kernels), a cve/<id> pull request whose newest
+test-build status for every one of them is success and says that the
+kernel already contains <id> ("<id> not built: ... already contain...",
+github-report.sh) is closed with a comment and its branch deleted: no
+served kernel needs that livepatch. A label is not needed for that.
 
 Removing the label stops it at any point. Everything from the API is
 checked for its form; nothing here builds or signs anything.
@@ -138,14 +146,57 @@ def meta_state(text):
     return (cls.group(1) if cls else None), funcs, revs
 
 
+def latest_builds(statuses):
+    """The newest hvpatch/test-build status per context (statuses come
+    newest first): {context: (state, description)}."""
+    latest = {}
+    for s in statuses:
+        if isinstance(s, dict) and str(s.get("context", "")).startswith("hvpatch/test-build "):
+            latest.setdefault(s["context"], (s.get("state"), str(s.get("description") or "")))
+    return latest
+
+
 def tested(statuses):
     """All hvpatch/test-build statuses (latest per context) succeeded, and
-    there is at least one."""
-    latest = {}
-    for s in statuses:  # newest first
-        if isinstance(s, dict) and str(s.get("context", "")).startswith("hvpatch/test-build "):
-            latest.setdefault(s["context"], s.get("state"))
-    return bool(latest) and all(v == "success" for v in latest.values())
+    at least one of them built and tested the entry ("passed: ..."; a green
+    "<id> not built: ..." did not)."""
+    latest = latest_builds(statuses)
+    return (bool(latest) and all(st == "success" for st, _ in latest.values())
+            and any(d.startswith("passed:") for _, d in latest.values()))
+
+
+def contained(statuses, entry, kernels):
+    """Every served kernel's newest test build says it already contains
+    the entry's fix."""
+    latest = latest_builds(statuses)
+    for k in kernels:
+        st, d = latest.get(f"hvpatch/test-build {k}", (None, ""))
+        if st != "success" or not d.startswith(f"{entry} not built: ") or "already contain" not in d:
+            return False
+    return bool(kernels)
+
+
+def close_contained(gh, pr, kernels):
+    """Close a cve/<id> pull request that no served kernel needs; True if
+    it was closed."""
+    n = pr["number"]
+    head = pr.get("head") or {}
+    ref, sha = head.get("ref") or "", head.get("sha") or ""
+    if (head.get("repo") or {}).get("full_name") != gh.repo or not ref.startswith("cve/") or not CVE.match(ref[4:]):
+        return False
+    entry = ref[4:]
+    if not contained(gh.call("GET", f"commits/{sha}/statuses?per_page=100"), entry, kernels):
+        return False
+    gh.call("POST", f"issues/{n}/comments", {"body": (
+        f"Closing: every served kernel ({', '.join(kernels)}) already contains the fix for {entry}, "
+        "as the test builds of this head report. No livepatch needed.")})
+    gh.call("PATCH", f"pulls/{n}", {"state": "closed"})
+    try:
+        gh.call("DELETE", f"git/refs/heads/{urllib.parse.quote(ref)}")
+    except urllib.error.HTTPError as e:
+        log(f"#{n}: branch {ref} not deleted (HTTP {e.code})")
+    log(f"#{n}: closed, {entry} is in every served kernel")
+    return True
 
 
 def checks_passed(runs):
@@ -239,13 +290,15 @@ def main():
     a.add_argument("--repo", required=True)
     a.add_argument("--api", required=True)
     a.add_argument("--token-file", required=True)
-    a.add_argument("--approvers", required=True)
+    a.add_argument("--approvers", default="", help="empty: no approvals")
     a.add_argument("--state", required=True, help="approved heads, per pull request")
     a.add_argument("--label", default="approved")
+    a.add_argument("--kernels", default="", help="served kernels; empty: nothing is closed")
     o = a.parse_args()
     approvers = {x for x in o.approvers.split(",") if LOGIN.match(x)}
-    if not approvers or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", o.repo):
-        log("no valid approvers or repository; nothing done")
+    kernels = [k for k in o.kernels.split(",") if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-[0-9]+-pve", k)]
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", o.repo) or not (approvers or kernels):
+        log("no valid repository, approvers or kernels; nothing done")
         return 0
     gh = GitHub(o.api, o.repo, open(o.token_file).read().strip())
     try:
@@ -255,7 +308,10 @@ def main():
         return 0
     for pr in prs if isinstance(prs, list) else []:
         try:
-            handle(gh, pr, o.label, approvers, o.state)
+            if kernels and close_contained(gh, pr, kernels):
+                continue
+            if approvers:
+                handle(gh, pr, o.label, approvers, o.state)
         except urllib.error.HTTPError as e:
             log(f"#{pr.get('number')}: GitHub HTTP {e.code}; retried next run")
         except (urllib.error.URLError, ValueError, KeyError, TypeError) as e:
