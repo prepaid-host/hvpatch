@@ -54,6 +54,11 @@ All notable changes to this project are documented here. The format follows
   gets that backport as the series patch (`0001-fix-7.3.patch`); the
   default stays the mainline commit. It is based on that series and
   applies to its kernels more often.
+- CVE watcher: a `cve/<id>` pull request whose test builds say every
+  served kernel already contains the fix is closed, with a comment, and
+  its branch deleted. One-click approval needs at least one test build
+  that contained the entry; green builds that left it out no longer
+  count as tested.
 
 ### Fixed
 
