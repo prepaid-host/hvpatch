@@ -62,6 +62,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- CVE watcher: a hunk whose context line git took from a goto label
+  (`sloop:`, `out:`) counted as a change outside a function, and the draft
+  stayed with a person. Labels only exist inside function bodies; such
+  hunks no longer block the auto-triage.
+
 - Builder: a run whose pod was killed hard (out of memory, node lost) kept
   the run lock for 420 minutes, and no build ran in that time. The next run
   of the same CronJob now takes the lock over at once; with `Forbid` the
