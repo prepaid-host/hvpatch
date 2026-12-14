@@ -113,7 +113,10 @@ SSH_DIR=${SSH_DIR:-/ssh}
 # build container (it could otherwise hold the lock forever). The lock records
 # its owner and when it was taken; a lock older than LOCK_STALE_MIN minutes
 # (default 420, longer than the job deadline), or dated in the future, is left
-# over from a killed pod and is taken over.
+# over from a killed pod and is taken over. So is a lock held by an earlier
+# pod of the same CronJob (pod names <cronjob>-<minutes>-<suffix>): with
+# concurrencyPolicy Forbid that job has ended, killed hard (out of memory,
+# node lost) when it did not release the lock.
 ME=${POD_NAME:-$(hostname)}
 LOCK=${LOCK_DIR:-$WORK/lock}/run
 TAINTED=${LOCK_DIR:-$WORK/lock}/tainted
@@ -139,11 +142,16 @@ if [ "$STAGE" = prepare ]; then
     read -r OWNER SINCE < "$LOCK/owner" 2>/dev/null || true
     [[ "$SINCE" =~ ^[0-9]{1,12}$ ]] || SINCE=0
     AGE=$(( (NOW - SINCE) / 60 ))
-    if [ "$AGE" -ge 0 ] && [ "$AGE" -lt "${LOCK_STALE_MIN:-420}" ]; then
+    CRON='^(.+)-[0-9]{8,}-[a-z0-9]{5}$'
+    if [[ "$ME" =~ $CRON ]] && JOB_OF_ME=${BASH_REMATCH[1]} && [[ "$OWNER" =~ $CRON ]] \
+      && [ "${BASH_REMATCH[1]}" = "$JOB_OF_ME" ] && [ "$OWNER" != "$ME" ]; then
+      log "taking over the lock of ${OWNER//[^A-Za-z0-9._-]/?} (${AGE} min): an earlier run of this CronJob, which has ended"
+    elif [ "$AGE" -ge 0 ] && [ "$AGE" -lt "${LOCK_STALE_MIN:-420}" ]; then
       log "another run (${OWNER//[^A-Za-z0-9._-]/?}, ${AGE} min) is active; nothing to do"
       exit 0
+    else
+      log "taking over the stale lock of ${OWNER//[^A-Za-z0-9._-]/?} (${AGE} min)"
     fi
-    log "taking over the stale lock of ${OWNER//[^A-Za-z0-9._-]/?} (${AGE} min)"
     rm -rf "$LOCK"; mkdir "$LOCK"
   fi
   echo "$ME $NOW" > "$LOCK/owner"
