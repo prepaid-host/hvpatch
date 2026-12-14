@@ -242,8 +242,13 @@ key.
 Only one run works on the volume at a time: `prepare` takes a lock that
 `publish` releases (or a failing stage). A run started by hand while another
 one is active does nothing. A lock older than `LOCK_STALE_MIN` minutes (420)
-comes from a killed pod and is taken over. The lock lives in `LOCK_DIR`,
-which the build container does not mount.
+comes from a killed pod and is taken over. A lock held by an earlier pod of
+the same CronJob (pod names `<cronjob>-<minutes>-<suffix>`) is taken over at
+once: with `concurrencyPolicy: Forbid` that job has ended, so it was killed
+hard (out of memory, node lost) before it could release the lock. Keep
+`Forbid` on both CronJobs, and do not name jobs started by hand like
+CronJob runs. The lock lives in `LOCK_DIR`, which the build container does
+not mount.
 
 ## Trust
 

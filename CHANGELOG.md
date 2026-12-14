@@ -62,6 +62,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Builder: a run whose pod was killed hard (out of memory, node lost) kept
+  the run lock for 420 minutes, and no build ran in that time. The next run
+  of the same CronJob now takes the lock over at once; with `Forbid` the
+  earlier job has ended. On 2026-12-14 a killed pull request build held the
+  lock from 02:11 to 07:47.
+
 - Builder: every build since the change above (a patch that needs a
   backport) stopped right after the catalog was resolved, on main and in
   pull request test builds: an inline Python program in `build.sh` had a
