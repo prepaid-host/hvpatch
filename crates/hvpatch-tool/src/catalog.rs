@@ -241,11 +241,58 @@ fn applies(tree: &Path, patch: &Path) -> Result<Applies> {
     }
 }
 
+/// The files a patch changes (its `--- a/<path>` and `+++ b/<path>` lines).
+fn patch_files(patch: &Path) -> Result<Vec<String>> {
+    let text = std::fs::read_to_string(patch).with_context(|| format!("reading {}", patch.display()))?;
+    let mut files: Vec<String> = text
+        .lines()
+        .filter_map(|l| l.strip_prefix("--- a/").or_else(|| l.strip_prefix("+++ b/")))
+        .map(|p| p.split('\t').next().unwrap_or(p).trim_end().to_owned())
+        .filter(|p| !p.is_empty())
+        .collect();
+    files.sort();
+    files.dedup();
+    Ok(files)
+}
+
+/// Mainline commits the tree's history of `files` contains, by commit id or
+/// by the backport markers `cvescan::commit_ids` reads ("[ Upstream commit
+/// X ]", "commit X upstream.", "cherry picked from commit X"; reverts taken
+/// out; `Fixes:` does not count). A later fix can rewrite the same lines,
+/// so that a contained patch applies in neither direction.
+fn commits_in_history(tree: &Path, files: &[String]) -> Result<std::collections::HashSet<String>> {
+    if files.is_empty() {
+        return Ok(Default::default());
+    }
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(tree)
+        .args(["log", "--format=%x00%H%n%B", "--"])
+        .args(files)
+        .output()
+        .context("running git log")?;
+    if !out.status.success() {
+        return Ok(Default::default());
+    }
+    Ok(crate::cvescan::commit_ids(&String::from_utf8_lossy(&out.stdout)))
+}
+
+/// `upstream` (12 to 40 hex chars) is among `ids` (full 40-char ids).
+fn has_commit(ids: &std::collections::HashSet<String>, upstream: &str) -> bool {
+    if !is_commit_id(upstream) {
+        return false;
+    }
+    let c = upstream.to_ascii_lowercase();
+    ids.contains(&c) || ids.iter().any(|i| i.starts_with(&c))
+}
+
 /// Which catalog entries does `kernel_release` still need, and how?
 ///
 /// With `tree`, every candidate patch is test-applied: a patch that applies
-/// in reverse is already contained; a patch that applies neither way is a
-/// hard error (it needs a backport), never a silent drop.
+/// in reverse is already contained, and so is one that applies neither way
+/// while every upstream commit is in the tree's git history of the changed
+/// files; any other patch that applies neither way is a hard error (it needs
+/// a backport), never a silent drop.
 /// `fixed_in_pve` as a string, a list, null or "".
 fn one_or_many<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<String>, D::Error> {
     #[derive(Deserialize)]
@@ -330,20 +377,32 @@ pub fn resolve(
             .context(format!("{}: no patch", e.id))?;
         let patch = l.dir.join(file);
         if let Some(tree) = tree {
-            match applies(tree, &patch)? {
+            let mut state = applies(tree, &patch)?;
+            // Applies neither way: the tree may still have the fix, with a
+            // later change to the same lines on top.
+            let in_history = state == Applies::No
+                && !e.upstream_commits.is_empty()
+                && commits_in_history(tree, &patch_files(&patch)?)
+                    .map(|ids| e.upstream_commits.iter().all(|c| has_commit(&ids, c)))?;
+            if in_history {
+                state = Applies::AlreadyContained;
+            }
+            match state {
                 Applies::Yes => {}
                 Applies::AlreadyContained => {
                     // Only plausible if the catalog agrees that this kernel
                     // already has the fix; otherwise a dirty tree or a
                     // coincidental reverse match would silently drop it.
+                    let how =
+                        if in_history { "fix commit in the kernel's git history" } else { "patch applies in reverse" };
                     if let Some(f) = fixed_here.filter(|f| cmp_version(pkg, f).is_lt()) {
                         bail!(
-                            "{}: the patch applies in reverse to {kernel_release}, but fixed_in_pve says {f} \
+                            "{}: {how} in {kernel_release}, but fixed_in_pve says {f} \
                              (later). Check the tree is clean and the entry is right",
                             e.id
                         );
                     }
-                    r.skipped.push((e.id.clone(), "patch applies in reverse: already contained in this kernel".into()));
+                    r.skipped.push((e.id.clone(), format!("{how}: already contained in this kernel")));
                     continue;
                 }
                 Applies::No if allow_conflicts => {
@@ -689,6 +748,51 @@ functions: ["vmlinux:f"]
         e.entry.fixed_in_pve = vec!["7.3.9-1".into()];
         let err = resolve(&[e], "7.3.5-1-pve", Some(&tree), false).unwrap_err().to_string();
         assert!(err.contains("applies in reverse") && err.contains("7.3.9-1"), "{err}");
+    }
+
+    #[test]
+    fn backport_with_a_later_change_on_top_is_contained() {
+        const UP: &str = "3e3fe49e8678c1a3d535ed02f32a9a6e80674263";
+        let t = tempfile::tempdir().unwrap();
+        let tree = t.path().join("tree");
+        let commit = |msg: &str, content: &str| {
+            std::fs::write(tree.join("f.c"), content).unwrap();
+            let st = Command::new("git")
+                .arg("-C")
+                .arg(&tree)
+                .args(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", msg])
+                .output()
+                .unwrap();
+            assert!(st.status.success(), "{}", String::from_utf8_lossy(&st.stderr));
+        };
+        let entries = conflict_catalog(&t.path().join("catalog"));
+        let mut e = entries[0].clone(); // f.c: b -> x
+        e.entry.upstream_commits = vec![UP.into()];
+        let resolve_one = |e: &Loaded| resolve(std::slice::from_ref(e), "7.3.8-1-pve", Some(&tree), true).unwrap();
+
+        // Only a Fixes: line names the commit, then a change on top: not contained.
+        git_tree(&tree);
+        commit(&format!("other\n\nFixes: {} (\"x\")", &UP[..12]), "a\nx\nc\n");
+        commit("later", "a\ny\nc\n");
+        let r = resolve_one(&e);
+        assert!(r.skipped.is_empty() && r.not_covered.len() == 1, "{r:?}");
+
+        // The stable backport, then a later fix to the same line.
+        std::fs::remove_dir_all(&tree).unwrap();
+        git_tree(&tree);
+        commit(&format!("ipvs: fix\n\n[ Upstream commit {UP} ]\n"), "a\nx\nc\n");
+        commit(&format!("ipvs: follow-up\n\nFixes: {} (\"ipvs: fix\")", &UP[..12]), "a\ny\nc\n");
+        let r = resolve_one(&e);
+        assert!(r.fixes.is_empty() && r.not_covered.is_empty(), "{r:?}");
+        assert!(r.skipped[0].1.contains("git history") && r.skipped[0].1.contains("already contain"), "{r:?}");
+
+        // A 12-char id in the catalog matches too; a fixed_in_pve later
+        // than this kernel still contradicts the tree.
+        e.entry.upstream_commits = vec![UP[..12].into()];
+        assert_eq!(resolve_one(&e).skipped.len(), 1);
+        e.entry.fixed_in_pve = vec!["7.3.9-1".into()];
+        let err = resolve(&[e], "7.3.8-1-pve", Some(&tree), true).unwrap_err().to_string();
+        assert!(err.contains("git history") && err.contains("7.3.9-1"), "{err}");
     }
 
     #[test]
