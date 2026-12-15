@@ -62,6 +62,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Catalog resolver: a fix that a kernel already has, with a later change to
+  the same lines on top, applies in neither direction and was reported as
+  "backport needed". The resolver now also looks for the fix commit in the
+  tree's git history of the changed files (the backport markers the CVE scan
+  reads) and counts it as contained. CVE-2026-139385 on 7.3.8-1, whose
+  follow-up fix rewrote the lines.
 - CVE watcher: a hunk whose context line git took from a goto label
   (`sloop:`, `out:`) counted as a change outside a function, and the draft
   stayed with a person. Labels only exist inside function bodies; such
